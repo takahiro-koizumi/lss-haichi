@@ -356,7 +356,7 @@ button.need:hover .ct{text-decoration:underline}
 .gslot{padding:3px 4px;border-radius:4px}
 .gslot+.gslot{margin-top:4px}
 .gslot.col{background:var(--sc);box-shadow:inset 3px 0 0 var(--sb)}
-.gslot.off{background:var(--off)}.gslot.gone{background:#e4e4e4}
+.gslot.off{background:var(--off)}
 .gsel{display:flex;align-items:center;gap:4px}
 .gsel select{flex:1;min-width:0}
 .k-staff{background:#e6eefc;color:#2156b8}.k-part{background:#e3f1e7;color:#1f7a43}.k-help{background:#fdecc8;color:#8a5a00}
@@ -729,7 +729,9 @@ function visiblePeople() {
     !q || String(p.name).toLowerCase().includes(q) || String(p.kana || '').toLowerCase().includes(q));
 }
 function nextOrder(coll) { return Math.max(0, ...Object.values(S.company?.[coll] || {}).map(x => x.order || 0)) + 1; }
-const cellOf = (pid, k) => S.weeks[wkOf(k)]?.cells?.[pid]?.[k] || null;
+// 削除した現場に入っていた予定は、現場が無いもの（未配置）として読む。データには番号が残るが、画面にも集計にも出さない
+const liveCell = c => c?.site && S.company && !S.company.sites?.[c.site] ? { ...c, site: '' } : c || null;
+const cellOf = (pid, k) => liveCell(S.weeks[wkOf(k)]?.cells?.[pid]?.[k]);
 
 let toastTimer, toastHoldUntil = 0;
 // important＝警告・エラー。出ている間は、ふつうの知らせ（「追加しました」など）で上書きしない
@@ -1287,12 +1289,12 @@ function monthTally(first) {
   if (!mons.every(m => S.wkLoaded.has(m))) return null;
   const per = {}, bySite = {}, rows = [];
   for (const m of mons) for (const [pid, by] of Object.entries(S.wk[m]?.cells || {})) {
-    const who = S.company?.people?.[pid]; if (isVehicle(who)) continue;
+    const who = S.company?.people?.[pid]; if (!who || isVehicle(who)) continue;   // 削除した隊員は数えない
     for (const [key, c] of Object.entries(by || {})) {
       if (key.slice(0, 7) !== mk) continue;
-      const sh = shiftOf(key), help = isHelp(who) || (!who && !!c?.n);
+      const sh = shiftOf(key), help = isHelp(who);
       // 隊員は1回、協力会社は人数を足す
-      for (const [sid, n] of help ? Object.entries(helpMap(c)) : c?.site ? [[c.site, 1]] : []) {
+      for (const [sid, n] of help ? Object.entries(helpMap(c)) : liveCell(c)?.site ? [[c.site, 1]] : []) {
         const pp = per[pid] ||= { D: 0, N: 0, sites: {} };
         if (isWorkSite(sid)) pp[sh] += n;
         pp.sites[sid] = (pp.sites[sid] || 0) + n;
@@ -1305,8 +1307,8 @@ function monthTally(first) {
   }
   return { per, bySite, rows };
 }
-const wkCell = (pid, key) => S.wk[wkOf(key)]?.cells?.[pid]?.[key] || null;
-const isWorkSite = id => S.company?.sites?.[id]?.kind !== 'off';   // 休み・研修など以外（削除された現場も現場として数える）
+const wkCell = (pid, key) => liveCell(S.wk[wkOf(key)]?.cells?.[pid]?.[key]);
+const isWorkSite = id => { const s = S.company?.sites?.[id]; return s ? s.kind !== 'off' : !S.company; };   // 休み・研修など以外（削除した現場は数えない）
 // 編集履歴は「履歴」タブを開いたときに読み始める（開かない人の読み取りを増やさない）
 function startHistory() {
   if (S.unsubH || S.role !== 'edit') return;
@@ -1559,8 +1561,9 @@ function cellOptions(base, cur) {
   if (!cur) return base;
   const s = S.company.sites[cur], tag = `value="${esc(cur)}">`;
   if (s && base.includes(tag)) return base.replace(tag, `value="${esc(cur)}" selected>`);
-  // 完了・削除した現場や、勤務区分を変えた現場でも、入っている予定は消さずにそのまま見せる
-  return base + `<option value="${esc(cur)}" selected>${s ? (s.done ? '（完了）' : '') + esc(s.name) : '（削除された現場）'}</option>`;
+  if (!s) return base;
+  // 完了した現場や、勤務区分を変えた現場でも、入っている予定は消さずにそのまま見せる
+  return base + `<option value="${esc(cur)}" selected>${s.done ? '（完了）' : ''}${esc(s.name)}</option>`;
 }
 const dayTh = (d, extra = '') => {
   const k = ds(d), h = holidayName(k), t = k === todayStr();
@@ -1576,7 +1579,7 @@ function gridTable() {
   const base = { D: siteOptionsBase('D'), N: siteOptionsBase('N') };
   const slot = (p, key) => {
     const sh = shiftOf(key), c = cellOf(p.id, key), s = c?.site ? S.company.sites[c.site] : null, any = c?.site || c?.note;
-    const ca = colorAttr(s, `gslot${c?.site ? (!s ? ' gone' : s.kind === 'off' ? ' off' : '') : ''}`);
+    const ca = colorAttr(s, `gslot${s?.kind === 'off' ? ' off' : ''}`);
     return `<div class="${ca.cls}"${ca.style}><div class="gsel">${shiftTag(sh)}<select data-act="site" data-pid="${esc(p.id)}" data-date="${key}" aria-label="${esc(p.name)} ${slotLabel(key)}">${cellOptions(base[sh], c?.site)}</select></div>
       ${any ? `<div class="note${c?.note ? ' has' : ''}" data-act="note" data-pid="${esc(p.id)}" data-date="${key}">${c?.note ? esc(c.note) : '＋メモ'}</div>` : ''}</div>`;
   };
@@ -1599,19 +1602,17 @@ const weekView = () => S.view === 'board' ? boardTable() : S.view === 'month' ? 
 const hasDuty = (pid, date) => !!(cellOf(pid, date)?.site || cellOf(pid, slotKey(date, 'N'))?.site);
 
 /* ---- 月の集計（隊員別・現場別） ---- */
-// 集計に出す隊員：今いる人と、退職・削除されたがこの月に予定のある人
+// 集計に出す隊員：今いる人と、退職したがこの月に予定のある人
 function sumPeople(t) {
-  return [...sortedPeople(true).filter(p => !isVehicle(p) && (!p.retired || t.per[p.id])),
-    ...Object.keys(t.per).filter(id => !S.company.people[id]).map(id => ({ id, name: '（削除された隊員）', gone: true }))];
+  return sortedPeople(true).filter(p => !isVehicle(p) && (!p.retired || t.per[p.id]));
 }
 function sumSites(t, off) {
   const used = new Set(Object.keys(t.bySite)), all = sortedSites(true).filter(s => used.has(s.id));
-  return off ? all.filter(s => s.kind === 'off')
-    : [...all.filter(s => s.kind !== 'off'), ...[...used].filter(id => !S.company.sites[id]).map(id => ({ id, name: '（削除された現場）' }))];
+  return all.filter(s => (s.kind === 'off') === off);
 }
 const clientOf = sid => S.priv.sites?.[sid]?.client || '';
 function unsetDays(p, first) {
-  if (p.gone || p.retired || isHelp(p)) return 0;   // 未定は今いる隊員だけ数える
+  if (p.retired || isHelp(p)) return 0;   // 未定は今いる隊員だけ数える
   return monthDays(first).filter(d => !isRestDay(d) && !wkCell(p.id, ds(d))?.site && !wkCell(p.id, slotKey(ds(d), 'N'))?.site).length;
 }
 const total = (list, f) => list.reduce((a, x) => a + (f(x) || 0), 0);
@@ -1623,7 +1624,7 @@ function monthSummary(print) {
   const work = sumSites(t, false), off = sumSites(t, true);
   if (S.sumBy === 'site') {
     if (!work.length) return '<div class="empty">この月に配置のある現場はありません</div>';
-    const who = s => [...sortedPeople(true).filter(p => t.bySite[s.id].who[p.id]), ...Object.keys(t.bySite[s.id].who).filter(id => !S.company.people[id]).map(id => ({ id, name: '（削除された隊員）' }))]
+    const who = s => sortedPeople(true).filter(p => t.bySite[s.id].who[p.id])
       .map(p => `${esc(p.name)} ${t.bySite[s.id].who[p.id]}`).join('・');
     const f = k => s => t.bySite[s.id][k], all = s => f('D')(s) + f('N')(s);
     return `<table class="sum"><thead><tr><th class="nm">現場</th><th>契約先</th><th class="work">延べ人数</th><th>日勤</th><th>夜勤</th><th>うち協力会社</th><th class="wide">内訳（隊員の回数・協力会社の人数）</th></tr></thead>
@@ -1638,7 +1639,7 @@ function monthSummary(print) {
     const ca = colorAttr(S.company.sites[s.id], s.kind === 'off' ? 'off' : '');
     return `<th class="${ca.cls}"${ca.style}>${esc(s.name)}</th>`;
   }).join('')}<th>未定</th></tr></thead>
-    <tbody>${people.map(p => `<tr class="${p.gone || p.retired ? 'gone' : ''}"><th class="nm">${esc(p.name)}${isHelp(p) ? '<small>（延べ人数）</small>' : ''}${p.retired ? '（退職）' : ''}</th>${line(f => f(p))}</tr>`).join('')}</tbody>
+    <tbody>${people.map(p => `<tr class="${p.retired ? 'gone' : ''}"><th class="nm">${esc(p.name)}${isHelp(p) ? '<small>（延べ人数）</small>' : ''}${p.retired ? '（退職）' : ''}</th>${line(f => f(p))}</tr>`).join('')}</tbody>
     <tfoot><tr><th class="nm">合計</th>${line(f => total(people, f))}</tr></tfoot></table>`;
 }
 /* ---- CSV（Excel でそのまま開けるよう、BOM 付き UTF-8・CRLF） ---- */
@@ -1719,7 +1720,7 @@ function attendBody() {
     <div class="gridwrap"><table class="att"><thead><tr><th>区分</th><th>現場</th><th>隊員</th><th>予定</th><th>出勤</th><th>退勤</th><th>状態</th><th></th></tr></thead><tbody>${rows.map(r => {
       const s = S.company.sites[r.sid];
       if (r.n) return `<tr class="s-help"><td>${shiftTag(shiftOf(r.key))}</td><td>${esc(siteLabel(r.sid))}</td><td><b>${esc(r.p.name)}</b> ${r.n}名</td><td class="nw">${timeText(s, shiftOf(r.key))}</td><td colspan="4" class="hint">協力会社（報告なし）</td></tr>`;
-      return `<tr class="s-${r.st}"><td>${shiftTag(shiftOf(r.key))}</td><td>${esc(siteLabel(r.sid))}${!r.planned ? '<small class="warn">今は配置されていません</small>' : r.rec && r.rec.site !== r.sid ? `<small class="warn">報告は「${esc(siteLabel(r.rec.site))}」</small>` : ''}</td><td><b>${esc(r.p.name)}</b></td>
+      return `<tr class="s-${r.st}"><td>${shiftTag(shiftOf(r.key))}</td><td>${esc(siteLabel(r.sid))}${!r.planned ? '<small class="warn">今は配置されていません</small>' : r.rec && r.rec.site !== r.sid && S.company.sites[r.rec.site] ? `<small class="warn">報告は「${esc(siteLabel(r.rec.site))}」</small>` : ''}</td><td><b>${esc(r.p.name)}</b></td>
         <td class="nw">${timeText(s, shiftOf(r.key))}</td><td class="nw">${time(r, 'in')}</td><td class="nw">${time(r, 'out')}</td><td class="nw"><i class="dot s-${r.st}"></i>${REP_ST[r.st]}</td>
         <td class="nw"><button class="mini" data-act="repEdit" data-pid="${esc(r.p.id)}" data-date="${r.key}" data-site="${esc(r.sid)}">時刻を直す</button></td></tr>`;
     }).join('')}</tbody></table></div>
@@ -1843,21 +1844,21 @@ function boardRows() {
   // 現場の区分に無くても、何か入っていれば行を出す（隠さない）
   const shiftsOf = s => ['D', 'N'].filter(sh => siteHas(s, sh) || used(s.id, sh));
   const rows = [{ id: '', pool: true, shifts: ['D'] }, ...act.filter(s => s.kind !== 'off'), ...act.filter(s => s.kind === 'off')].map(r => r.shifts ? r : { ...r, shifts: shiftsOf(r) });
-  // 完了・削除した現場でも、何か入っていれば行を出す。そこへは置けない
+  // 完了した現場でも、何か入っていれば行を出す。そこへは置けない（削除した現場は、メモが残っていても出さない）
   const weekMemo = shownWeeks().flatMap(m => Object.entries(S.weeks[m]?.memos || {}).filter(([sid, v]) => v?.week || used(sid, 'D') || used(sid, 'N')).map(([id]) => id));
-  const extra = [...new Set([...Object.keys(at), ...weekMemo])].filter(id => id && !rows.some(r => r.id === id))
-    .map(id => ({ id, ...(S.company.sites[id] || { name: '', gone: true }), locked: true }))
+  const extra = [...new Set([...Object.keys(at), ...weekMemo])].filter(id => S.company.sites[id] && !rows.some(r => r.id === id))
+    .map(id => ({ id, ...S.company.sites[id], locked: true }))
     .map(r => { const sh = ['D', 'N'].filter(x => used(r.id, x)); return { ...r, shifts: sh.length ? sh : ['D'] }; })
-    .sort((a, b) => !!a.gone - !!b.gone || (a.order ?? 0) - (b.order ?? 0));
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   return { days, rows: rows.concat(extra), at };
 }
 function boardRowHead(r) {
   const span = r.shifts.length > 1 ? ` rowspan="${r.shifts.length}"` : '';
   if (r.pool) return `<th class="nm">未配置<span class="sub">日勤も夜勤も決まっていない隊員</span>${sortedPeople(false).some(isHelp) ? '<span class="sub">点線は協力会社。現場へドラッグすると人数を入れられます</span>' : ''}</th>`;
   const ca = colorAttr(r.locked ? null : r, `nm${r.kind === 'off' ? ' off' : ''}`);
-  const name = r.gone ? '（削除された現場）' : (r.locked ? '（完了）' : '') + esc(r.name), term = termText(r), addr = r.gone ? '' : siteAddr(r.id);
+  const name = (r.locked ? '（完了）' : '') + esc(r.name), term = termText(r), addr = siteAddr(r.id);
   const grip = r.locked ? '' : '<span class="rgrip" title="ドラッグで現場の順番を入れ替え" aria-hidden="true">⠿</span>';
-  const times = r.kind === 'off' || r.gone ? '' : r.shifts.map(sh => `<span class="term">${SH[sh]} ${timeText(r, sh)}</span>`).join('');
+  const times = r.kind === 'off' ? '' : r.shifts.map(sh => `<span class="term">${SH[sh]} ${timeText(r, sh)}</span>`).join('');
   return `<th class="${ca.cls}"${ca.style}${span}>${grip}${r.kana ? `<span class="sub">${esc(r.kana)}</span>` : ''}${name}${addr ? addrLink(addr, 'addr') : ''}${times}${term ? `<span class="term">期間 ${term}</span>` : ''}</th>`;
 }
 // 現場1つを tbody 1つにする（日勤と夜勤の2行をまとめて動かすため）。同じ種類＝現場／休み・研修などの中だけで並べ替えられる
@@ -2236,11 +2237,10 @@ function editHelp(pid, key0, sid0, suggest) {
   const p = S.company?.people[pid]; if (!p) return;
   const date = dateOf(key0), keys = { D: date, N: slotKey(date, 'N') }, have = headCounts([pd(date)]);
   const cur = { D: helpMap(cellOf(pid, keys.D)), N: helpMap(cellOf(pid, keys.N)) }, has = sid => cur.D[sid] || cur.N[sid];
-  const sites = [...sortedSites(true).filter(s => s.kind !== 'off' && (!s.done || has(s.id))),
-    ...[...new Set([...Object.keys(cur.D), ...Object.keys(cur.N)])].filter(id => !S.company.sites[id]).map(id => ({ id, name: '（削除された現場）' }))];
+  const sites = sortedSites(true).filter(s => s.kind !== 'off' && (!s.done || has(s.id)));
   if (!sites.length) { toast('先に「現場の登録」で現場を登録してください'); return; }
   const input = (s, sh) => {
-    const key = keys[sh], n = cur[sh][s.id] || 0, need = s.name && S.company.sites[s.id] ? needOf(s.id, key) : 0, base = have(s.id, key) - n;
+    const key = keys[sh], n = cur[sh][s.id] || 0, need = needOf(s.id, key), base = have(s.id, key) - n;
     const v = n || (suggest && s.id === sid0 && key === key0 ? Math.max(1, need - base) : '');
     return `<label class="hin">${shiftTag(sh)}<input type="number" name="h" min="0" max="99" step="1" inputmode="numeric" placeholder="0" value="${v}" data-sid="${esc(s.id)}" data-key="${key}" data-base="${base}" data-need="${need}" aria-label="${esc(s.name)} ${SH[sh]}の人数">名<small></small></label>`;
   };
@@ -2327,8 +2327,9 @@ function editMagnet(pid, key0, sid) {
 /* ---- 編集履歴の文（何を変えたかを、そのときの名前で残す） ---- */
 const dayLabel = k => { const d = pd(k); return `${md(d)}（${DOW[d.getDay()]}）`; };
 const slotLabel = key => `${dayLabel(key)}${SH[shiftOf(key)]}`;
-const siteLabel = id => !id ? '未配置' : S.company?.sites?.[id]?.name || '（削除された現場）';
-const personLabel = id => S.company?.people?.[id]?.name || '（削除された隊員）';
+// 削除した現場・隊員の名前は残っていないので「―」とする（出勤・退勤の報告だけが残っているときなど）
+const siteLabel = id => !id ? '未配置' : S.company?.sites?.[id]?.name || '―';
+const personLabel = id => S.company?.people?.[id]?.name || '―';
 const short = s => { s = String(s ?? ''); return s.length > 40 ? s.slice(0, 40) + '…' : s; };
 const kindLabel = k => KINDS.find(x => x[0] === k)?.[1] || k;
 const siteKindLabel = k => k === 'off' ? '休み・研修など' : '現場';
@@ -2448,13 +2449,13 @@ function copyPlan(prev) {
       continue;
     }
     for (const [d, c] of Object.entries(days || {})) {
-      if (!c?.site) continue;
+      if (!liveCell(c)?.site) continue;   // 空き、または削除した現場
       const day = ds(addDays(pd(d), 7)), nd = slotKey(day, shiftOf(d));
       // 日曜・祝日には書き込まない（休みの日に現場が出ると隊員が出てしまうため）
       if (isRestDay(pd(day))) { skipped.add(day); continue; }
       const cur = cellOf(pid, nd), moving = cur?.site !== c.site;
       // この週は日勤だけ・夜勤だけに入れてある人を、前の週の区分も足して両方にしない（前の週も両方だったときは写す）
-      if (!cur?.site && cellOf(pid, otherSlot(nd))?.site && !days[otherSlot(d)]?.site) { both++; continue; }
+      if (!cur?.site && cellOf(pid, otherSlot(nd))?.site && !liveCell(days[otherSlot(d)])?.site) { both++; continue; }
       if (moving) {
         if (cur?.site) over++;
         put(pid, nd, cur?.rank != null ? { site: c.site, rank: null } : { site: c.site });
@@ -2491,7 +2492,7 @@ function allTable(people, days, print) {
   const one = (p, key) => {
     if (isHelp(p)) return Object.entries(helpMap(cellOf(p.id, key))).map(([sid, n]) => {
       const s = S.company.sites[sid], ca = colorAttr(s, 'aslot');
-      return `<div class="${ca.cls}"${ca.style}>${shiftTag(shiftOf(key))}${s ? furi(s) : '（削除された現場）'} <b>${n}名</b></div>`;
+      return `<div class="${ca.cls}"${ca.style}>${shiftTag(shiftOf(key))}${furi(s)} <b>${n}名</b></div>`;
     }).join('');
     const c = cellOf(p.id, key), s = c?.site ? S.company.sites[c.site] : null;
     if (!s && !c?.note) return '';
@@ -2524,8 +2525,8 @@ function boardPrint() {
     return `<th class="${dayCls(d)}">${md(d)}<br>${DOW[d.getDay()]}${h ? `<div class="hol">${esc(h)}</div>` : ''}</th>`;
   }).join('')}<th>備考</th></tr></thead><tbody>${rows.map(r => r.shifts.map((sh, i) => {
     const span = ` rowspan="${r.shifts.length}"`, work = !r.pool && r.kind !== 'off';
-    return `<tr>${i ? '' : `<th${span}>${r.pool ? '未配置' : r.gone ? '（削除された現場）' : (r.locked ? '（完了）' : '') + esc(r.name)}${!r.pool && !r.gone && siteAddr(r.id) ? `<div class="pterm">📍${esc(siteAddr(r.id))}</div>` : ''}</th>`}
-      <th class="psh">${work ? `${SH[sh]}${r.gone ? '' : `<div class="pterm">${timeText(r, sh)}</div>`}` : ''}</th>${days.map(d => {
+    return `<tr>${i ? '' : `<th${span}>${r.pool ? '未配置' : (r.locked ? '（完了）' : '') + esc(r.name)}${!r.pool && siteAddr(r.id) ? `<div class="pterm">📍${esc(siteAddr(r.id))}</div>` : ''}</th>`}
+      <th class="psh">${work ? `${SH[sh]}<div class="pterm">${timeText(r, sh)}</div>` : ''}</th>${days.map(d => {
       const key = slotKey(ds(d), sh), list = r.pool && isRestDay(d) ? [] : (at[r.id]?.[key] || []).filter(p => !r.pool || !isHelp(p));
       const ca = r.pool || r.locked ? { cls: '', style: '' } : colorAttr(r, r.kind === 'off' ? 'off' : '');
       const need = work && !r.locked ? needOf(r.id, key) : 0, n = need ? have(r.id, key) : 0;
@@ -2710,7 +2711,7 @@ function historyList() {
       html += `${lastDay ? '</ul>' : ''}<h3 class="hday">${d.getFullYear()}年 ${md(d)}（${DOW[d.getDay()]}）</h3><ul class="hist">`;
       lastDay = day;
     }
-    html += `<li><span class="ht">${pad(d.getHours())}:${pad(d.getMinutes())}</span><span class="hb" title="${esc(h.by)}">${esc(String(h.by).split('@')[0])}</span><span class="hx">${esc(h.text)}</span></li>`;
+    html += `<li><span class="ht">${pad(d.getHours())}:${pad(d.getMinutes())}</span><span class="hb" title="${esc(h.by)}">${esc(String(h.by).split('@')[0])}</span><span class="hx">${esc(String(h.text).replace(/（削除された(?:現場|隊員)）/g, '―'))}</span></li>`;
   }
   html += '</ul>';
   if (H.list.length >= H.n) html += '<div class="hmore"><button class="btn" data-act="histMore">もっと前の履歴を見る</button></div>';
@@ -2729,8 +2730,8 @@ function moveItem(coll, id, d) {
 async function deleteItem(coll, id) {
   const x = S.company[coll]?.[id]; if (!x) return;
   const msg = coll === 'people'
-    ? `「${x.name}」を削除しますか？\n\nこの隊員の勤務は表示されなくなり、集計では「削除された隊員」になります。\n退職した隊員は、削除せずに「状態」を変えてください。`
-    : `「${x.name}」を削除しますか？\n\nこの現場が入っている予定は「削除された現場」と表示されます。\n終わった現場は、削除せずに「状態」を「完了」にしてください。`;
+    ? `「${x.name}」を削除しますか？\n\nこの隊員の勤務は、配置表にも集計にも出なくなります（現場の延べ人数からも引かれます）。\n勤務したことのある隊員は、削除せずに「状態」を「退職」にしてください。`
+    : `「${x.name}」を削除しますか？\n\nこの現場の予定とメモは、配置表にも集計にも出なくなり、入っていた隊員は「未配置」に戻ります。\n終わった現場は、削除せずに「状態」を「完了」にしてください。`;
   if (!(await ask(msg, '削除する'))) return;
   if (coll === 'people') {
     if (!S.privLoaded) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
@@ -2865,7 +2866,7 @@ function dutyCards() {
     const btn = S.preview ? '<p class="dwait">本人の画面では、ここに報告のボタンが出ます</p>' : !rec?.inAt ? (now >= st - REP_EARLY ? `<button class="dbtn in" data-act="repIn" ${attr}>出勤を報告する</button>` : `<p class="dwait">${hmOn(st - REP_EARLY, key)} から出勤を報告できます</p>`)
       : !rec.outAt ? `<button class="dbtn out" data-act="repOut" ${attr}${rec.pending ? ' disabled' : ''}>退勤を報告する</button>` : '<p class="dend">報告が終わりました。お疲れさまでした。</p>';
     return `<div class="duty ${rec?.outAt ? 'done' : rec?.inAt ? 'on' : ''}"><div class="dh">${shiftTag(shiftOf(key))}<span>${dayLabel(key)}　${timeText(s, shiftOf(key))}</span></div>
-      <div class="vs">${s ? furi(s) : '（削除された現場）'}</div>${siteAddr(sid) ? addrLink(siteAddr(sid), 'vaddr') : ''}${note ? `<div class="vnote">${esc(note)}</div>` : ''}
+      ${s ? `<div class="vs">${furi(s)}</div>` : ''}${siteAddr(sid) ? addrLink(siteAddr(sid), 'vaddr') : ''}${note ? `<div class="vnote">${esc(note)}</div>` : ''}
       ${rec?.inAt ? `<div class="dt"><span>出勤 <b>${hmOn(rec.inAt, key)}</b></span>${rec.outAt ? `<span>退勤 <b>${hmOn(rec.outAt, key)}</b></span>` : ''}</div>` : ''}${wait}${btn}</div>`;
   }).join('');
 }
@@ -2891,7 +2892,7 @@ function meView(days) {
       const c = cellOf(S.me, key), s = S.company.sites[c.site], off = s?.kind === 'off';
       const sm = s ? memoOf(c.site, key) : '', smc = memoColorAttr(sm ? memoColorOf(c.site, key) : ''), ca = colorAttr(s, `vslot${off ? ' off' : ''}`);
       return `<div class="${ca.cls}"${ca.style}>${s && !off ? `<div class="vtm">${shiftTag(shiftOf(key))} ${timeText(s, shiftOf(key))}</div>` : ''}
-        ${c.site ? `<div class="vs">${s ? furi(s) : '（削除された現場）'}</div>` : ''}${s && siteAddr(c.site) ? addrLink(siteAddr(c.site), 'vaddr') : ''}
+        ${s ? `<div class="vs">${furi(s)}</div>` : ''}${s && siteAddr(c.site) ? addrLink(siteAddr(c.site), 'vaddr') : ''}
         ${c.note ? `<div class="vnote">${esc(c.note)}</div>` : ''}${sm ? `<div class="vsm${smc.cls}"${smc.style}>📌 ${esc(sm)}</div>` : ''}</div>`;
     };
     return `<div class="vday ${dayCls(d)}${k === today ? ' tdy' : ''}${isRestDay(d) && !slots.length ? ' rest' : ''}">
@@ -2905,7 +2906,7 @@ function monthCard() {
   if (!t) return `<div class="vmon">${title}<p class="vmnote">読み込み中…</p></div>`;
   const x = t.per[S.me] || { D: 0, N: 0, sites: {} }, order = sortedSites(true).map(s => s.id), row = (l, n, c = '') => `<div class="vmrow${c}"><div class="vs">${l}</div><span class="vmn">${n}</span></div>`;
   const ids = Object.keys(x.sites).sort((a, b) => !isWorkSite(a) - !isWorkSite(b) || (order.indexOf(a) + 1 || 1e9) - (order.indexOf(b) + 1 || 1e9));
-  return `<div class="vmon">${title}${row('勤務', `${x.D + x.N}回（日勤 ${x.D}・夜勤 ${x.N}）`, ' tot')}${ids.map(id => row(S.company.sites[id] ? furi(S.company.sites[id]) : '（削除された現場）', `${x.sites[id]}${isWorkSite(id) ? '回' : '日'}`)).join('')}<p class="vmnote">これからの予定も入っています</p></div>`;
+  return `<div class="vmon">${title}${row('勤務', `${x.D + x.N}回（日勤 ${x.D}・夜勤 ${x.N}）`, ' tot')}${ids.map(id => row(furi(S.company.sites[id]), `${x.sites[id]}${isWorkSite(id) ? '回' : '日'}`)).join('')}<p class="vmnote">これからの予定も入っています</p></div>`;
 }
 const weekSiteIds = (pids, days) => new Set(pids.flatMap(id => days.flatMap(d => [ds(d), slotKey(ds(d), 'N')].flatMap(k => sitesAt({ id, ...S.company.people[id] }, k)))));
 // 「みんな」：この週に誰かが行く現場の住所（地図のリンク）
