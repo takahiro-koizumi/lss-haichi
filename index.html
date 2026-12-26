@@ -240,6 +240,14 @@ table.sum{border-collapse:separate;border-spacing:0;min-width:100%;font-variant-
 .list tr.retired td{background:#f6f6f6}
 .list tr.retired input{color:var(--sub)}
 .list td.ord{white-space:nowrap}
+/* 並び順のつまみ。指で上下に動かしても画面がスクロールしないよう touch-action を止める（つまみの外は今までどおりスクロール） */
+.ogrip{border:0;background:none;color:var(--sub);font-size:18px;line-height:1;padding:8px 14px;border-radius:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ogrip:hover{background:#e9edf3;color:var(--ink)}
+.ogrip:active{cursor:grabbing}
+.list tr.moving .ogrip{outline:none}
+.list.sorting{overflow-anchor:none}
+.list tr.moving td{background:#dbe7fd}
+.list tr.moving{outline:2px solid #6aa0dc;outline-offset:-2px}
 .list td input[type=email]{min-width:200px}
 #slist{overflow-x:auto}   /* 狭い画面では一覧の中だけ横に動かす */
 .set label.row input{max-width:360px}
@@ -487,6 +495,8 @@ table.att{border-collapse:separate;border-spacing:0;width:100%;font-variant-nume
   .list td input,.list td select,.list td .clr,.list td .terms{flex:1 1 auto;min-width:0}
   .list td .clr select{flex:1 1 auto;min-width:0}
   .list td.ord{order:-2;flex:1 1 auto}
+  .ogrip{padding:8px 12px 8px 4px}.ogrip::after{content:'並べ替え';margin-left:6px;font-size:13px;vertical-align:2px}
+  .list tr.moving{background:#dbe7fd}
   .list td.dl{order:-1;flex:0 0 auto}
 }
 #plist{overflow-x:auto}   /* 念のため、はみ出しても一覧の中だけ横に動かす */
@@ -713,6 +723,7 @@ const S = {
   view: lsGet('lss_view') === 'table' ? 'table' : 'board',   // 配置表の見せ方：ホワイトボード（現場ごと）／表（隊員ごと）
   dragging: false,       // マグネットをドラッグしている間は、届いたデータで描き直さない（つかんだ物が消えるため）
   ptrDown: false,        // ホワイトボードを押している間も同じ（押した物が消えると click が出ない）
+  rowDrag: null,         // 登録の一覧の行を動かしている間 {tr}。このときも描き直さない
   vtab: 'me', me: '',
   member: null,          // 隊員としてログインしているとき {pid}（クラウドの隊員の画面）
   preview: false,        // 事務所の人が隊員の画面を開いているとき（名前を選んで見るだけ。報告はできない）
@@ -1494,8 +1505,11 @@ function refresh() {
   const [id, fn, after] = REGIONS[S.tab];
   const el = document.getElementById(id);
   if (!el) return renderMain();
-  if (editingIn(el) || ((S.dragging || S.ptrDown) && id === 'grid')) { S.pending = true; return; }
+  if (editingIn(el) || ((S.dragging || S.ptrDown) && id === 'grid') || el.contains(S.rowDrag?.tr || null)) { S.pending = true; return; }
+  const grip = el.contains(document.activeElement) && document.activeElement.closest('.ogrip');
   el.innerHTML = fn();
+  // 矢印キーで続けて動かせるよう、選んでいたつまみを選び直す
+  if (grip) [...el.querySelectorAll('.ogrip')].find(x => x.dataset.id === grip.dataset.id)?.focus({ preventScroll: true });
   after?.();
 }
 function render() {
@@ -2662,14 +2676,14 @@ function rowDragEnd(ev) {
   if (moved) window.addEventListener('click', eat, true);
   setTimeout(() => {
     if (moved) { window.removeEventListener('click', eat, true); clearSortableClick(); }
-    if (moved && moveSiteRow(sid, shown)) return;
+    if (moved && moveRow('sites', sid, shown)) return;
     if (ev.oldIndex !== ev.newIndex || waited) refresh();
   }, 0);
 }
-// 動かした現場だけを、見えていた直前の現場の後ろ（いちばん上なら直後の現場の前）に入れて、order を振り直す。
+// 動かした現場（隊員）だけを、見えていた直前の現場の後ろ（いちばん上なら直後の現場の前）に入れて、order を振り直す。
 // ほかの現場同士は今のデータの順のまま（完了した現場や、ドラッグ中にほかの端末が並べ替えた分を戻さない）。書くものが無ければ false
-function moveSiteRow(sid, shown) {
-  const list = sortedSites(true), me = list.find(s => s.id === sid);
+function moveRow(coll, sid, shown) {
+  const list = coll === 'people' ? sortedPeople(true) : sortedSites(true), me = list.find(s => s.id === sid);
   if (!me) return false;
   const i = shown.indexOf(sid), rest = list.filter(s => s.id !== sid);
   const pi = i > 0 ? rest.findIndex(s => s.id === shown[i - 1]) : -1;
@@ -2680,7 +2694,7 @@ function moveSiteRow(sid, shown) {
   if (rest.every((s, k) => s.id === list[k].id)) return false;
   const patch = {};
   rest.forEach((s, k) => { if (s.order !== k + 1) patch[s.id] = { order: k + 1 }; });
-  store.patch({ sites: patch }, `現場の並び順を変更（「${me.name}」を${pi >= 0 ? `「${rest[at - 1].name}」の後ろ` : `「${rest[at + 1].name}」の前`}へ）`);
+  store.patch({ [coll]: patch }, `${coll === 'people' ? '隊員' : '現場'}の並び順を変更（「${me.name}」を${pi >= 0 ? `「${rest[at - 1].name}」の後ろ` : `「${rest[at + 1].name}」の前`}へ）`);
   return true;
 }
 // iPhone などでは動かした後に click が来ないため、Sortable の「次の click を捨てる」印が残り、次のタップが効かなくなる。
@@ -3109,7 +3123,9 @@ function magnetPreview(p) {
   const mc = magnetOf(p);
   return `<span class="mg pv${mc.cls}"${mc.style} aria-hidden="true">${esc(String(p.name).slice(0, 6))}</span>`;
 }
-const ordCell = (coll, id, i, n) => `<td class="ord"><button class="mini" data-act="move" data-coll="${coll}" data-id="${esc(id)}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="上へ">↑</button> <button class="mini" data-act="move" data-coll="${coll}" data-id="${esc(id)}" data-d="1" ${i === n - 1 ? 'disabled' : ''} aria-label="下へ">↓</button></td>`;
+// 並び順のつまみ（隊員の登録・現場の登録で共通）
+const ordCell = (coll, x) => `<td class="ord"><button type="button" class="ogrip" data-coll="${coll}" data-id="${esc(x.id)}" title="つかんで上下に動かすと、並び順が変わります" aria-label="${esc(x.name)}の並び順（上下の矢印キーでも動かせます）">⠿</button></td>`;
+const ORD_HINT = '<p class="hint">並び順は、左の <b>⠿</b> をつかんで上下に動かすと変わります。</p>';
 // 隊員のログイン用メール（事務所だけが読める）と、ログインできる人か（在籍中の社員・アルバイト）
 const mailOf = pid => S.priv.people?.[pid]?.email || '';
 const canLogin = p => !!p && !p.retired && !isHelp(p) && !isVehicle(p);
@@ -3140,8 +3156,8 @@ function peopleList() {
   if (!S.company) return '<div class="empty">読み込み中…</div>';
   const list = sortedPeople(true);
   if (!list.length) return '<div class="empty">まだ登録されていません</div>';
-  return `<table class="list"><thead><tr><th>並び順</th><th>名前</th><th>ふりがな</th><th>区分</th><th>ログイン用メール</th><th>マグネット</th><th>状態</th><th></th></tr></thead><tbody>${list.map((p, i) => `
-    <tr class="${p.retired ? 'retired' : ''}">${ordCell('people', p.id, i, list.length)}
+  return `<table class="list"><thead><tr><th>並び順</th><th>名前</th><th>ふりがな</th><th>区分</th><th>ログイン用メール</th><th>マグネット</th><th>状態</th><th></th></tr></thead><tbody>${list.map(p => `
+    <tr class="${p.retired ? 'retired' : ''}">${ordCell('people', p)}
       <td data-l="名前"><input data-coll="people" data-f="name" data-id="${esc(p.id)}" value="${esc(p.name)}" maxlength="40"></td>
       <td data-l="ふりがな"><input data-coll="people" data-f="kana" data-id="${esc(p.id)}" value="${esc(p.kana || '')}" maxlength="60"></td>
       <td data-l="区分"><select data-coll="people" data-f="kind" data-id="${esc(p.id)}">${KINDS.map(k => `<option value="${k[0]}" ${p.kind === k[0] ? 'selected' : ''}>${k[1]}</option>`).join('')}</select></td>
@@ -3150,6 +3166,7 @@ function peopleList() {
       <td data-l="状態"><select data-coll="people" data-f="retired" data-id="${esc(p.id)}"><option value="">在籍</option><option value="1" ${p.retired ? 'selected' : ''}>退職</option></select></td>
       <td class="dl"><button class="mini danger" data-act="del" data-coll="people" data-id="${esc(p.id)}">削除</button></td>
     </tr>`).join('')}</tbody></table>
+    ${ORD_HINT}
     <p class="hint">「ログイン用メール」は、隊員が自分の画面に入るときのメールアドレスです。事務所にだけ見えます。${(n => n ? `<b>今は ${n}人が未登録で、その人は隊員の画面に入れません。</b>` : '')(S.privLoaded ? list.filter(p => canLogin(p) && !mailOf(p.id)).length : 0)}</p>
     <p class="hint">「退職」にすると配置表に出なくなり、ログインもできなくなります（これまでの勤務は残ります）。「削除」は登録の間違いを消すときだけ使ってください。</p>
     <p class="hint">「協力会社」は、会社名で1つ登録します。人は1人ずつではなく、現場ごとの人数で入れます（ホワイトボードの「未配置」の行からドラッグ）。出勤・退勤の報告はありません。「車両」（規制車など）はホワイトボードで現場に置けますが、人数・集計には数えません。</p>`;
@@ -3165,9 +3182,9 @@ function siteList() {
   const list = sortedSites(true);
   if (!list.length) return '<div class="empty">まだ登録されていません</div>';
   const dash = '<span class="hint">―</span>';
-  return `<table class="list sites"><thead><tr><th>並び順</th><th>現場</th><th>勤務区分・時間</th><th>基本の人数</th><th>期間</th><th>状態</th><th></th></tr></thead><tbody>${list.map((s, i) => {
+  return `<table class="list sites"><thead><tr><th>並び順</th><th>現場</th><th>勤務区分・時間</th><th>基本の人数</th><th>期間</th><th>状態</th><th></th></tr></thead><tbody>${list.map(s => {
     const off = s.kind === 'off', shs = ['D', 'N'].filter(sh => siteHas(s, sh));
-    return `<tr class="${s.done ? 'retired' : ''}">${ordCell('sites', s.id, i, list.length)}
+    return `<tr class="${s.done ? 'retired' : ''}">${ordCell('sites', s)}
       <td data-l="現場"><span class="sname">${swatch(s.color)}<span><b>${esc(s.name)}</b>${off ? '<small>休み・研修など</small>' : ''}${clientOf(s.id) ? `<small>契約先 ${esc(clientOf(s.id))}</small>` : ''}${siteAddr(s.id) ? `<small>📍${esc(siteAddr(s.id))}</small>` : ''}</span></span></td>
       <td data-l="勤務"><span>${off ? dash : shs.map(sh => `<div class="nw">${shiftTag(sh)} ${timeText(s, sh)}</div>`).join('')}</span></td>
       <td data-l="基本の人数"><span>${off ? dash : shs.map(sh => `<div class="nw">${s['need' + sh] || 0}名</div>`).join('')}</span></td>
@@ -3175,6 +3192,7 @@ function siteList() {
       <td data-l="状態"><select data-coll="sites" data-f="done" data-id="${esc(s.id)}"><option value="">稼働中</option><option value="1" ${s.done ? 'selected' : ''}>完了</option></select></td>
       <td class="dl nw"><button class="mini" data-act="siteEdit" data-id="${esc(s.id)}">編集</button> <button class="mini danger" data-act="del" data-coll="sites" data-id="${esc(s.id)}">削除</button></td></tr>`;
   }).join('')}</tbody></table>
+    ${ORD_HINT}
     <p class="hint">終わった現場は「完了」にすると配置表の選択肢から消えます（これまでの勤務は残ります）。</p>`;
 }
 const okTermDate = v => !v || (isYmd(v) && v >= '2000-01-01' && v <= '2100-12-31');
@@ -3265,6 +3283,49 @@ function historyList() {
   if (H.list.length >= H.n) html += '<div class="hmore"><button class="btn" data-act="histMore">もっと前の履歴を見る</button></div>';
   return html;
 }
+/* ---- 登録の一覧の並べ替え（左の ⠿ をつかんで上下に動かす） ----
+   つかんだ行そのものは動かさず、通り過ぎた隣の行を反対側へ移す（つかんだ行を表から外すと、指とのつながりが切れるため）。
+   画面の上下の端まで動かすと、画面も動く。Esc で取りやめ */
+function startRowDrag(e, g) {
+  if (S.rowDrag?.tr.isConnected || e.button || !e.isPrimary) return;
+  const EDGE = 70, tr = g.closest('tr'), list = tr.closest('.list'), y0 = e.clientY, d = { tr };
+  const ids = () => [...list.querySelectorAll('.ogrip')].map(x => x.dataset.id), before = ids().join();
+  const mid = x => { const r = x.getBoundingClientRect(); return r.top + r.height / 2; };
+  let y = y0, raf = 0;
+  const place = () => {
+    let x;
+    while ((x = tr.nextElementSibling) && y > mid(x)) tr.before(x);
+    while ((x = tr.previousElementSibling) && y < mid(x)) tr.after(x);
+  };
+  const tick = () => {
+    raf = 0;
+    if (S.rowDrag !== d) return;
+    // つかんだ所より端の側へ動かしたときだけ（端の近くの行をつかんだだけでは動かさない）
+    const v = y < EDGE && y < y0 - 4 ? Math.max(y - EDGE, -EDGE) : y > innerHeight - EDGE && y > y0 + 4 ? Math.min(y - innerHeight + EDGE, EDGE) : 0;
+    if (v) { scrollBy(0, v / 4); raf = requestAnimationFrame(tick); }
+    place();
+  };
+  const move = ev => { if (ev.pointerId !== e.pointerId) return; y = ev.clientY; if (!raf) raf = requestAnimationFrame(tick); };
+  const up = ev => { if (ev.pointerId !== e.pointerId) return; y = ev.clientY; if (S.rowDrag === d) place(); end(true); };   // 素早く動かして離しても、離した所に入れる
+  const lost = ev => { if (ev.pointerId === e.pointerId) end(false); };
+  const key = ev => { if (ev.key === 'Escape') { ev.preventDefault(); end(false); } };
+  const on = [['pointermove', move], ['pointerup', up], ['pointercancel', lost], ['lostpointercapture', lost], ['keydown', key]];
+  const end = ok => {
+    on.forEach(([k, fn]) => document.removeEventListener(k, fn, true));
+    cancelAnimationFrame(raf); tr.classList.remove('moving'); list.classList.remove('sorting'); g.blur();
+    if (S.rowDrag !== d) return;
+    const shown = ids(), changed = shown.join() !== before, waited = S.pending;
+    S.rowDrag = null; S.pending = false;
+    if (ok && changed && tr.isConnected && moveRow(g.dataset.coll, g.dataset.id, shown)) return;
+    if (changed || waited) refresh();
+  };
+  S.rowDrag = d;
+  g.focus({ preventScroll: true });   // 打っている途中の欄があれば、ここで確定する（描き直しは離すまで待つ）
+  tr.classList.add('moving'); list.classList.add('sorting');
+  on.forEach(([k, fn]) => document.addEventListener(k, fn, true));
+  try { g.setPointerCapture(e.pointerId); } catch {}   // 窓の外で離しても分かるように
+}
+// 矢印キーで1つ上・下へ
 function moveItem(coll, id, d) {
   const list = coll === 'people' ? sortedPeople(true) : sortedSites(true);
   const i = list.findIndex(x => x.id === id), j = i + d;
@@ -3634,7 +3695,6 @@ app.addEventListener('click', e => {
     case 'openView': window.open(viewerUrl(), '_blank'); break;
     case 'copyUrl': copyText(d.u === 'editor' ? editorUrl() : d.u === 'manual' ? manualUrl() : d.u === 'page' ? location.origin + location.pathname : viewerUrl(),
       b.closest('.urlrow')?.querySelector('input')); break;
-    case 'move': moveItem(d.coll, d.id, +d.d); break;
     case 'del': deleteItem(d.coll, d.id); break;
     case 'demoReset': ask('お試しデータを最初の状態に戻しますか？\n入力した内容はすべて消えます。', '戻す').then(ok => { if (ok) store.reset(); }); break;
     case 'vtab': S.vtab = d.v; render(); break;
@@ -3714,7 +3774,10 @@ app.addEventListener('input', e => {
   }
 });
 // マグネットと現場のメモはキーボードでも開ける（Enter・スペース）
+app.addEventListener('pointerdown', e => { const g = e.target.closest?.('.ogrip'); if (g) startRowDrag(e, g); });
 app.addEventListener('keydown', e => {
+  const g = e.target.closest?.('.ogrip'), d = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (g && d) { e.preventDefault(); if (!S.rowDrag) moveItem(g.dataset.coll, g.dataset.id, d); return; }
   const m = e.target.closest?.('.mg, .smemo');
   if (!m || (e.key !== 'Enter' && e.key !== ' ')) return;
   e.preventDefault();
