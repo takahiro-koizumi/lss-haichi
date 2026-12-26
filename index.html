@@ -180,6 +180,25 @@ table.grid{border-collapse:separate;border-spacing:0;min-width:100%}
 tbody.sortable-fallback{visibility:hidden}
 .modalBox h3{margin:0 0 12px;font-size:16px}
 .modalBox.planBox{max-width:900px}
+/* まとめて並べ替え */
+.modalBox.sortBox{max-width:600px}
+.sortBy{display:grid;gap:2px;margin:0 0 10px;padding:0;border:0}
+.sortBy label{display:flex;align-items:center;gap:8px;padding:7px 2px;font-size:15px;cursor:pointer}
+.sortBy input{width:18px;height:18px;margin:0;flex:none}
+.yomi{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:6px 10px;align-items:center;max-height:210px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0 12px}
+.yomi label{overflow-wrap:anywhere;font-size:14px}
+.yomi input{width:100%;min-width:0;padding:6px 8px;border:1px solid var(--line2);border-radius:6px;font-size:16px;color:var(--ink)}
+.sprev{border:1px solid var(--line);border-radius:8px;padding:0 10px;margin:6px 0 14px}
+.sprev .ln{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.sprev>:last-child .ln:last-child,.sprev>.ln:last-child{border-bottom:0}
+.sprev .cgrip{align-self:flex-start;flex:none;margin:-2px -4px -2px -8px;padding:6px 10px}
+.sprev .ln.moving{background:#dbe7fd;outline:2px solid #6aa0dc;outline-offset:-2px;border-radius:4px}
+.sprev .ln.moving .cgrip{outline:none}
+.sprev>div:has([data-c])~.ln{padding-left:30px}   /* つまみの無い行の名前をそろえる */
+.sprev small{flex:none;width:58px;color:var(--sub);padding-top:5px}
+.sprev span.r{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
+.sprev .mg.pv{max-width:180px;margin:0}
+.sprev .sc{border:1px solid var(--line2);border-radius:4px;padding:3px 8px;font-size:12px;font-weight:700;background:#fff;overflow-wrap:anywhere}
 @media (min-width:901px) and (max-width:1400px){#search{flex-basis:104px;min-width:104px}}
 .planMsg{margin:0 0 10px;padding:8px 10px;border-radius:6px;background:#fff4d6;font-size:13px;white-space:pre-wrap;line-height:1.6}
 .planPic{overflow-x:auto;border:1px solid var(--line2);border-radius:6px;margin:0 0 8px}
@@ -241,9 +260,9 @@ table.sum{border-collapse:separate;border-spacing:0;min-width:100%;font-variant-
 .list tr.retired input{color:var(--sub)}
 .list td.ord{white-space:nowrap}
 /* 並び順のつまみ。指で上下に動かしても画面がスクロールしないよう touch-action を止める（つまみの外は今までどおりスクロール） */
-.ogrip{border:0;background:none;color:var(--sub);font-size:18px;line-height:1;padding:8px 14px;border-radius:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.ogrip:hover{background:#e9edf3;color:var(--ink)}
-.ogrip:active{cursor:grabbing}
+.ogrip,.cgrip{border:0;background:none;color:var(--sub);font-size:18px;line-height:1;padding:8px 14px;border-radius:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ogrip:hover,.cgrip:hover{background:#e9edf3;color:var(--ink)}
+.ogrip:active,.cgrip:active{cursor:grabbing}
 .list tr.moving .ogrip{outline:none}
 .list.sorting{overflow-anchor:none}
 .list tr.moving td{background:#dbe7fd}
@@ -723,6 +742,7 @@ const S = {
   view: lsGet('lss_view') === 'table' ? 'table' : 'board',   // 配置表の見せ方：ホワイトボード（現場ごと）／表（隊員ごと）
   dragging: false,       // マグネットをドラッグしている間は、届いたデータで描き直さない（つかんだ物が消えるため）
   ptrDown: false,        // ホワイトボードを押している間も同じ（押した物が消えると click が出ない）
+  sortBy: { people: 'color', sites: 'color' }, sortUndo: null,   // まとめて並べ替え：前に選んだ並べ方と、元に戻すための並び {coll, before, after}
   rowDrag: null,         // 登録の一覧の行を動かしている間 {tr}。このときも描き直さない
   vtab: 'me', me: '',
   member: null,          // 隊員としてログインしているとき {pid}（クラウドの隊員の画面）
@@ -3125,7 +3145,8 @@ function magnetPreview(p) {
 }
 // 並び順のつまみ（隊員の登録・現場の登録で共通）
 const ordCell = (coll, x) => `<td class="ord"><button type="button" class="ogrip" data-coll="${coll}" data-id="${esc(x.id)}" title="つかんで上下に動かすと、並び順が変わります" aria-label="${esc(x.name)}の並び順（上下の矢印キーでも動かせます）">⠿</button></td>`;
-const ORD_HINT = '<p class="hint">並び順は、左の <b>⠿</b> をつかんで上下に動かすと変わります。</p>';
+const ORD_HINT = '<p class="hint">並び順は、左の <b>⠿</b> をつかんで上下に動かすと変わります。まとめて並べるときは、一覧の上の「色ごと・五十音順に並べ替え」を押します。</p>';
+const sortBar = coll => `<div class="bar"><button type="button" class="btn" data-act="sortOpen" data-coll="${coll}">色ごと・五十音順に並べ替え</button>${canUndoSort(coll) ? `<button type="button" class="btn ghost" data-act="sortUndo" data-coll="${coll}">元の並びに戻す</button>` : ''}</div>`;
 // 隊員のログイン用メール（事務所だけが読める）と、ログインできる人か（在籍中の社員・アルバイト）
 const mailOf = pid => S.priv.people?.[pid]?.email || '';
 const canLogin = p => !!p && !p.retired && !isHelp(p) && !isVehicle(p);
@@ -3156,7 +3177,7 @@ function peopleList() {
   if (!S.company) return '<div class="empty">読み込み中…</div>';
   const list = sortedPeople(true);
   if (!list.length) return '<div class="empty">まだ登録されていません</div>';
-  return `<table class="list"><thead><tr><th>並び順</th><th>名前</th><th>ふりがな</th><th>区分</th><th>ログイン用メール</th><th>マグネット</th><th>状態</th><th></th></tr></thead><tbody>${list.map(p => `
+  return `${sortBar('people')}<table class="list"><thead><tr><th>並び順</th><th>名前</th><th>ふりがな</th><th>区分</th><th>ログイン用メール</th><th>マグネット</th><th>状態</th><th></th></tr></thead><tbody>${list.map(p => `
     <tr class="${p.retired ? 'retired' : ''}">${ordCell('people', p)}
       <td data-l="名前"><input data-coll="people" data-f="name" data-id="${esc(p.id)}" value="${esc(p.name)}" maxlength="40"></td>
       <td data-l="ふりがな"><input data-coll="people" data-f="kana" data-id="${esc(p.id)}" value="${esc(p.kana || '')}" maxlength="60"></td>
@@ -3182,7 +3203,7 @@ function siteList() {
   const list = sortedSites(true);
   if (!list.length) return '<div class="empty">まだ登録されていません</div>';
   const dash = '<span class="hint">―</span>';
-  return `<table class="list sites"><thead><tr><th>並び順</th><th>現場</th><th>勤務区分・時間</th><th>基本の人数</th><th>期間</th><th>状態</th><th></th></tr></thead><tbody>${list.map(s => {
+  return `${sortBar('sites')}<table class="list sites"><thead><tr><th>並び順</th><th>現場</th><th>勤務区分・時間</th><th>基本の人数</th><th>期間</th><th>状態</th><th></th></tr></thead><tbody>${list.map(s => {
     const off = s.kind === 'off', shs = ['D', 'N'].filter(sh => siteHas(s, sh));
     return `<tr class="${s.done ? 'retired' : ''}">${ordCell('sites', s)}
       <td data-l="現場"><span class="sname">${swatch(s.color)}<span><b>${esc(s.name)}</b>${off ? '<small>休み・研修など</small>' : ''}${clientOf(s.id) ? `<small>契約先 ${esc(clientOf(s.id))}</small>` : ''}${siteAddr(s.id) ? `<small>📍${esc(siteAddr(s.id))}</small>` : ''}</span></span></td>
@@ -3287,9 +3308,23 @@ function historyList() {
    つかんだ行そのものは動かさず、通り過ぎた隣の行を反対側へ移す（つかんだ行を表から外すと、指とのつながりが切れるため）。
    画面の上下の端まで動かすと、画面も動く。Esc で取りやめ */
 function startRowDrag(e, g) {
-  if (S.rowDrag?.tr.isConnected || e.button || !e.isPrimary) return;
-  const EDGE = 70, tr = g.closest('tr'), list = tr.closest('.list'), y0 = e.clientY, d = { tr };
+  if (S.rowDrag?.tr.isConnected) return;
+  const tr = g.closest('tr'), list = tr.closest('.list'), d = { tr };
   const ids = () => [...list.querySelectorAll('.ogrip')].map(x => x.dataset.id), before = ids().join();
+  dragLine(e, g, tr, v => scrollBy(0, v), () => { S.rowDrag = d; list.classList.add('sorting'); }, () => S.rowDrag === d, ok => {
+    list.classList.remove('sorting');
+    if (S.rowDrag !== d) return;
+    const shown = ids(), changed = shown.join() !== before, waited = S.pending;
+    S.rowDrag = null; S.pending = false;
+    if (ok && changed && tr.isConnected && moveRow(g.dataset.coll, g.dataset.id, shown)) return;
+    if (changed || waited) refresh();
+  });
+}
+// つまみ g をつかんで、行 tr を同じ親の中で上下に動かす（登録の一覧と、並べ替えの画面の色の順で共通）。
+// scroll(v)＝端まで来たときに画面を動かす。live()＝まだこのドラッグが続いているか。done(ok)＝離した（true）・取りやめた（false）
+function dragLine(e, g, tr, scroll, begin, live, done) {
+  if (e.button || !e.isPrimary) return;
+  const EDGE = 70, y0 = e.clientY;
   const mid = x => { const r = x.getBoundingClientRect(); return r.top + r.height / 2; };
   let y = y0, raf = 0;
   const place = () => {
@@ -3299,30 +3334,26 @@ function startRowDrag(e, g) {
   };
   const tick = () => {
     raf = 0;
-    if (S.rowDrag !== d) return;
+    if (!live()) return;
     // つかんだ所より端の側へ動かしたときだけ（端の近くの行をつかんだだけでは動かさない）
     const v = y < EDGE && y < y0 - 4 ? Math.max(y - EDGE, -EDGE) : y > innerHeight - EDGE && y > y0 + 4 ? Math.min(y - innerHeight + EDGE, EDGE) : 0;
-    if (v) { scrollBy(0, v / 4); raf = requestAnimationFrame(tick); }
+    if (v) { scroll(v / 4); raf = requestAnimationFrame(tick); }
     place();
   };
   const move = ev => { if (ev.pointerId !== e.pointerId) return; y = ev.clientY; if (!raf) raf = requestAnimationFrame(tick); };
-  const up = ev => { if (ev.pointerId !== e.pointerId) return; y = ev.clientY; if (S.rowDrag === d) place(); end(true); };   // 素早く動かして離しても、離した所に入れる
+  const up = ev => { if (ev.pointerId !== e.pointerId) return; y = ev.clientY; if (live()) place(); end(true); };   // 素早く動かして離しても、離した所に入れる
   const lost = ev => { if (ev.pointerId === e.pointerId) end(false); };
-  const key = ev => { if (ev.key === 'Escape') { ev.preventDefault(); end(false); } };
+  const key = ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); end(false); } };   // 入力画面の Esc（閉じる）より先に受ける
   const on = [['pointermove', move], ['pointerup', up], ['pointercancel', lost], ['lostpointercapture', lost], ['keydown', key]];
   const end = ok => {
-    on.forEach(([k, fn]) => document.removeEventListener(k, fn, true));
-    cancelAnimationFrame(raf); tr.classList.remove('moving'); list.classList.remove('sorting'); g.blur();
-    if (S.rowDrag !== d) return;
-    const shown = ids(), changed = shown.join() !== before, waited = S.pending;
-    S.rowDrag = null; S.pending = false;
-    if (ok && changed && tr.isConnected && moveRow(g.dataset.coll, g.dataset.id, shown)) return;
-    if (changed || waited) refresh();
+    on.forEach(([k, fn]) => window.removeEventListener(k, fn, true));
+    cancelAnimationFrame(raf); tr.classList.remove('moving'); g.blur();
+    done(ok);
   };
-  S.rowDrag = d;
+  begin();
   g.focus({ preventScroll: true });   // 打っている途中の欄があれば、ここで確定する（描き直しは離すまで待つ）
-  tr.classList.add('moving'); list.classList.add('sorting');
-  on.forEach(([k, fn]) => document.addEventListener(k, fn, true));
+  tr.classList.add('moving');
+  on.forEach(([k, fn]) => window.addEventListener(k, fn, true));
   try { g.setPointerCapture(e.pointerId); } catch {}   // 窓の外で離しても分かるように
 }
 // 矢印キーで1つ上・下へ
@@ -3335,6 +3366,103 @@ function moveItem(coll, id, d) {
   const patch = {};
   list.forEach((x, k) => { if (x.order !== k + 1) patch[x.id] = { order: k + 1 }; });
   store.patch({ [coll]: patch }, `${coll === 'people' ? '隊員' : '現場'}の並び順を変更（「${moved}」を${d < 0 ? '上' : '下'}へ）`);
+}
+/* ---- まとめて並べ替え（色ごと・区分ごと・五十音順） ----
+   読みは「ふりがな」。無くても、名前がかなだけならその名前で並べる。読みが分からないものは、まとまりの最後に今の順のまま置く。
+   色の順は、はじめは今の一覧で先に出てくる色から。並べ替えの画面で動かせる（並べた後の一覧がその順になるので、次もその順で始まる）。
+   協力会社・車両、休み・研修など、退職・完了は、どの並べ方でも後ろにまとめる */
+const SORTS = {
+  people: [['color', '色ごとに、五十音順'], ['kind', '社員・アルバイトごとに、五十音順'], ['kana', '全員を五十音順']],
+  sites: [['color', '色ごとに、五十音順'], ['kana', '全部を五十音順']],
+};
+const JA = new Intl.Collator('ja');
+const toYomi = s => String(s || '').normalize('NFKC').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96)).replace(/\s+/g, ' ').trim();
+const yomiOf = x => toYomi(x.kana) || (n => /^[ぁ-ゖー・ ]+$/.test(n) ? n : '')(toYomi(x.name));
+const allOf = coll => coll === 'people' ? sortedPeople(true) : sortedSites(true);
+function sortedBy(coll, by, typed = {}, colors = []) {
+  const ppl = coll === 'people', seen = new Map();
+  const colorKey = x => ppl ? (PERSON_COLORS.some(c => c[0] === x.color) && x.color) || (isHelp(x) ? '#e67e22' : '') : COLOR_OF[x.color] ? x.color : '';
+  return allOf(coll).map((x, i) => {
+    const tail = x.retired || x.done ? 3 : ppl ? (isHelp(x) ? 1 : isVehicle(x) ? 2 : 0) : x.kind === 'off' ? 1 : 0;
+    const key = by === 'color' ? colorKey(x) : by === 'kind' ? x.kind : '', id = `${tail}|${key}`;
+    if (!seen.has(id)) seen.set(id, seen.size);
+    const label = tail === 3 ? (ppl ? '退職' : '完了') : tail ? (ppl ? kindLabel(x.kind) : '休み等') : by === 'color' ? (ppl ? personColorLabel(key) : colorLabel(key)) : by === 'kind' ? kindLabel(key) : ppl ? '隊員' : '現場';
+    const at = by === 'color' && !tail ? colors.indexOf(key) : -1;   // 画面で決めた色の順（後から増えた色は、その後ろ）
+    return { x, i, tail, key, label, group: by === 'kind' ? KINDS.findIndex(k => k[0] === key) : at >= 0 ? at - colors.length : seen.get(id), yomi: toYomi(typed[x.id]) || yomiOf(x) };
+  }).sort((a, b) => a.tail - b.tail || a.group - b.group || !a.yomi - !b.yomi || JA.compare(a.yomi, b.yomi) || a.i - b.i);
+}
+const canUndoSort = coll => S.sortUndo?.coll === coll && allOf(coll).map(x => x.id).join() === S.sortUndo.after.join();
+function openSort(coll) {
+  if (!S.company) return;
+  const ppl = coll === 'people', what = ppl ? '隊員' : '現場', lack = allOf(coll).filter(x => !x.retired && !x.done && !yomiOf(x));
+  const read = f => ({ by: f.elements.by.value, typed: Object.fromEntries([...f.querySelectorAll('[data-yomi]')].map(i => [i.dataset.yomi, i.value.trim()]).filter(v => v[1])) });
+  let colors = [];   // 色の順（空＝今の一覧の順）
+  const f = formModal(`<h3>${what}の並べ替え</h3>
+    <fieldset class="sortBy" aria-label="並べ方">${SORTS[coll].map(([v, l]) => `<label><input type="radio" name="by" value="${v}"${S.sortBy[coll] === v ? ' checked' : ''}>${l}</label>`).join('')}</fieldset>
+    ${lack.length ? `<div class="hint"><b>ふりがなが無いものが ${lack.length}件あります。</b>五十音順にできないので、まとまりの最後に置きます。ここで入れると、正しい所に入り、ふりがなも一緒に保存されます。</div>
+    <div class="yomi">${lack.map((x, i) => `<label for="yomi${i}">${esc(x.name)}</label><input id="yomi${i}" data-yomi="${esc(x.id)}" maxlength="60" placeholder="ふりがな" autocomplete="off">`).join('')}</div>` : ''}
+    <div class="hint">並べたあとの順番<span data-tip></span></div>
+    <div class="sprev"></div>`, f => {
+    const { by, typed } = read(f), before = allOf(coll).map(x => x.id), rows = sortedBy(coll, by, typed, colors), patch = {};
+    const same = rows.every((r, k) => r.x.id === before[k]); let n = 0;
+    rows.forEach(({ x }, k) => {
+      const p = {};
+      if (!same && x.order !== k + 1) p.order = k + 1;
+      if (typed[x.id] && !toYomi(x.kana)) { p.kana = typed[x.id]; n++; }
+      if (Object.keys(p).length) patch[x.id] = p;
+    });
+    S.sortBy[coll] = by;
+    if (same && !n) { toast('もうこの順に並んでいます'); return; }
+    const name = SORTS[coll].find(s => s[0] === by)[1].replace('、', ''), kana = n ? `ふりがなを${n}件入れた` : '';
+    if (!same) S.sortUndo = { coll, before, after: rows.map(r => r.x.id) };
+    store.patch({ [coll]: patch }, same ? `${what}の${kana}` : `${what}の並び順を「${name}」に並べ替えた${kana ? `（${kana}）` : ''}`)
+      .then(ok => { if (ok) toast(same ? 'ふりがなを保存しました（並び順は変わりません）' : `「${name}」に並べ替えました`); else if (!same) { S.sortUndo = null; refresh(); } });
+  }, 'この順に並べる');
+  f.classList.add('sortBox');
+  const show = () => {
+    const { by, typed } = read(f), lines = [];
+    for (const r of sortedBy(coll, by, typed, colors)) {
+      const last = lines[lines.length - 1];
+      if (last && last.tail === r.tail && (last.group === r.group || r.tail)) last.rows.push(r.x); else lines.push({ ...r, rows: [r.x] });
+    }
+    const own = lines.filter(l => !l.tail), grip = by === 'color' && own.length > 1;
+    f.querySelector('[data-tip]').innerHTML = grip ? '（<b>⠿</b> をつかんで上下に動かすと、色の順を変えられます）' : '';
+    const line = l => `<div class="ln"${grip && !l.tail ? ` data-c="${esc(l.key)}"` : ''}>${grip && !l.tail ? `<button type="button" class="cgrip" aria-label="${esc(l.label)}の順番（上下の矢印キーでも動かせます）">⠿</button>` : ''}<small>${esc(l.label)}</small><span class="r">${l.rows.map(x => {
+      if (ppl) { const mc = magnetOf(x); return `<span class="mg pv${mc.cls}"${mc.style}>${esc(x.name)}</span>`; }
+      const c = COLOR_OF[x.color]; return `<span class="sc"${c ? ` style="background:${c[2]};border-color:${c[3]}"` : ''}>${esc(x.name)}</span>`;
+    }).join('')}</span></div>`;
+    f.querySelector('.sprev').innerHTML = `<div>${own.map(line).join('')}</div>${lines.filter(l => l.tail).map(line).join('')}`;
+  };
+  f.addEventListener('input', show);
+  const lineKeys = () => [...f.querySelectorAll('.ln[data-c]')].map(x => x.dataset.c);
+  let drag = null;
+  f.addEventListener('pointerdown', e => {
+    const g = e.target.closest('.cgrip'); if (!g || drag) return;
+    const d = {};
+    dragLine(e, g, g.closest('.ln'), v => f.parentNode?.scrollBy(0, v), () => { drag = d; }, () => drag === d && f.isConnected, ok => { drag = null; if (ok) colors = lineKeys(); show(); });
+  });
+  f.addEventListener('keydown', e => {
+    const g = e.target.closest?.('.cgrip'), d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!g || !d) return;
+    e.preventDefault(); if (drag) return;
+    const all = lineKeys(), i = all.indexOf(g.closest('.ln').dataset.c), j = i + d; if (j < 0 || j >= all.length) return;
+    [all[i], all[j]] = [all[j], all[i]]; colors = all; show(); f.querySelectorAll('.cgrip')[j]?.focus();
+  });
+  // ふりがなの欄の Enter は、保存せずに次の欄へ（最後の欄では何もしない）
+  f.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !e.target.dataset?.yomi || e.defaultPrevented) return;
+    e.preventDefault();
+    if (imeEnter(e)) return;
+    const all = [...f.querySelectorAll('[data-yomi]')]; all[all.indexOf(e.target) + 1]?.focus();
+  });
+  show();
+  f.querySelector('[name=by]:checked')?.focus({ preventScroll: true });
+}
+function undoSort(coll) {
+  if (!canUndoSort(coll)) return;
+  const { before } = S.sortUndo, patch = {};
+  S.sortUndo = null;
+  before.forEach((id, k) => { if (S.company[coll][id].order !== k + 1) patch[id] = { order: k + 1 }; });
+  store.patch({ [coll]: patch }, `${coll === 'people' ? '隊員' : '現場'}の並び順を、まとめて並べ替える前に戻した`).then(ok => { if (ok) toast('元の並びに戻しました'); });
 }
 async function deleteItem(coll, id) {
   const x = S.company[coll]?.[id]; if (!x) return;
@@ -3683,6 +3811,8 @@ app.addEventListener('click', e => {
     case 'repEdit': if (S.role === 'edit') editReport(d.pid, d.date, d.site); break;
     case 'need': if (S.role === 'edit') editNeed(d.site, d.date); break;
     case 'siteNew': editSite(''); break;
+    case 'sortOpen': openSort(d.coll); break;
+    case 'sortUndo': undoSort(d.coll); break;
     case 'siteEdit': editSite(d.id); break;
     case 'repIn': case 'repOut': if (S.role === 'view') sendReport(d.act === 'repIn' ? 'in' : 'out', d.date, d.site); break;
     case 'mg': if (S.role === 'edit') editMagnet(d.pid, d.date, d.sid); break;
