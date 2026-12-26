@@ -179,6 +179,26 @@ table.grid{border-collapse:separate;border-spacing:0;min-width:100%}
 .board tbody.sortable-ghost tr>*{background-image:linear-gradient(rgba(37,99,235,.14),rgba(37,99,235,.14))}
 tbody.sortable-fallback{visibility:hidden}
 .modalBox h3{margin:0 0 12px;font-size:16px}
+.modalBox.planBox{max-width:900px}
+@media (min-width:901px) and (max-width:1400px){#search{flex-basis:104px;min-width:104px}}
+.planMsg{margin:0 0 10px;padding:8px 10px;border-radius:6px;background:#fff4d6;font-size:13px;white-space:pre-wrap;line-height:1.6}
+.planPic{overflow-x:auto;border:1px solid var(--line2);border-radius:6px;margin:0 0 8px}
+.planPic img{display:block;width:100%;min-width:858px}
+.planPic.big{max-height:46vh;overflow:auto}
+.planHow{font-size:13px;margin:0 0 12px}.planHow ol{margin:6px 0;padding-left:22px;line-height:2}
+.planHow textarea{width:100%;box-sizing:border-box;padding:7px 8px;border:1px solid var(--line2);border-radius:6px;font:16px/1.5 inherit;font-family:inherit}
+.planSheet{border-top:1px solid var(--line2);padding:10px 0 4px}.planSheet.off .pcal,.planSheet.off .planPic{opacity:.35}
+.planHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:14px}
+.planHead label,.planOpt{display:inline-flex;align-items:center;gap:6px;cursor:pointer}.planHead input,.planOpt input{width:18px;height:18px;margin:0}
+.planHead select{padding:5px 8px;border:1px solid var(--line2);border-radius:6px;background:#fff;font-size:16px}
+.pcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;font-size:12px}
+.pcal b{text-align:center;font-weight:600;color:var(--sub)}
+.pd{display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:6px;padding:2px 3px;min-height:58px;background:#fff}
+.pd.out{border-color:transparent;background:none}.pd.rest{background:#fdeef0}.pd.ch{background:#e6f1ff;border-color:#6aa0dc}.pd.q{background:#fff0bf;border-color:#d9a400}
+.pd span{color:var(--sub)}.pd small{height:14px;font-size:10px;color:var(--sub);text-align:center}
+.pd input{width:100%;box-sizing:border-box;border:0;background:none;text-align:center;font-size:17px;font-weight:700;padding:0;color:var(--ink);-moz-appearance:textfield;appearance:textfield}
+.pd input::-webkit-inner-spin-button{display:none}.pd input::placeholder{color:#b9bec5;font-weight:400}
+.planOpt{margin:10px 0 0;font-size:14px}.planSum{margin:8px 0 14px;font-size:14px}
 .mrow{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--sub);margin-bottom:12px}
 .mrow select,.mrow input{padding:7px 8px;border:1px solid var(--line2);border-radius:6px;background:#fff;font-size:16px;color:var(--ink)}   /* 16px 未満だと iPhone で押したときに画面が拡大されたままになる */
 .mrow textarea{padding:7px 8px;border:1px solid var(--line2);border-radius:6px;background:#fff;font-size:16px;font-family:inherit;color:var(--ink);resize:vertical}
@@ -1549,6 +1569,7 @@ function tableBar() {
     ${viewSeg()}
     <input id="search" type="search" placeholder="隊員の名前で検索…" value="${esc(S.search)}" autocomplete="off">
     <span class="sp"></span>
+    <button class="btn" data-act="readPlan" title="工程表のPDFや写真から、必要人数をまとめて入れます">工程表を読む</button>
     <button class="btn" data-act="copyPrev">前の週をコピー</button>
     <button class="btn" data-act="print">印刷</button>
   </div>`;
@@ -1804,6 +1825,262 @@ function editNeed(sid, key) {
   });
   f.querySelector('[data-k0]').addEventListener('click', () => { f.elements.n.value = baseNeed(sid, key); });
   f.elements.n.focus(); f.elements.n.select();
+}
+
+/* ---- 工程表（PDF・写真）から必要人数を入れる ---- */
+// PDF は、中に入っている文字の位置から「交通誘導員」の行と日付の列を合わせて読む。端末の中だけで読み、どこにも送らない。
+// 写真は文字が入っていないので、Claude に読ませた答え（1行に「1/5(火) 4」）を貼るか、写真を見ながら手で入れる。
+const PDFJS = ['https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/', 'https://unpkg.com/pdfjs-dist@4.10.38/'];
+let pdfLoader = null;
+function loadPdfJs() {
+  const one = async base => { const m = await import(base + 'legacy/build/pdf.min.mjs'); m.GlobalWorkerOptions.workerSrc = base + 'legacy/build/pdf.worker.min.mjs'; return { m, base }; };
+  return pdfLoader ||= one(PDFJS[0]).catch(() => one(PDFJS[1])).catch(e => { pdfLoader = null; throw e; });
+}
+const PLAN_ROW = /誘導員|警備員|ガードマン|交通誘導|交通整理/;
+const PLAN_ASK = `この工程表の「交通誘導員」（警備員）の行から、日ごとの人数を読み取ってください。
+・写っている日を全部、1日1行で「月/日(曜日) 人数」の形だけで答えてください。例：1/5(火) 4
+・どの日かは、数字の下の線と、上の日付の列を見て決めてください。
+・人数が書いていない日は 0、読めない日は ? にしてください。`;
+// ページの文字を、つながった語ごとの { t, x（中央）, x0, x1, y（中央）, h } にする
+function planWords(items, vt) {
+  const out = []; let w = null;
+  for (const it of items) {
+    if (!it.str || !it.str.trim()) { w = null; continue; }
+    const [a, b, , , e, f] = it.transform, [va, vb, vc, vd, ve, vf] = vt;
+    const X = va * e + vc * f + ve, Y = vb * e + vd * f + vf, dx = va * a + vc * b, dy = vb * a + vd * b, L = Math.hypot(a, b) || 1;
+    if (Math.abs(dy) > Math.abs(dx) * .2) { w = null; continue; }   // 縦書き・回した文字は使わない
+    const h = Math.hypot(va, vb) * (it.height || L), wd = Math.hypot(va, vb) * it.width, s = it.str.normalize('NFKC');
+    if (w && Math.abs(w.b - Y) < h * .15 && X - w.x1 < h * .35 && X - w.x1 > -h * .35) { w.t += s; w.x1 = X + wd; } else out.push(w = { t: s, x0: X, x1: X + wd, b: Y, h });
+  }
+  for (const o of out) { o.t = o.t.trim(); o.x = (o.x0 + o.x1) / 2; o.y = o.b - o.h * .38; }
+  return out;
+}
+// 日付の行：1ずつ増える数字（月末の次は1）が、同じ高さに一番長く並んでいる所
+function planDates(words) {
+  const nums = words.filter(w => /^\d{1,2}$/.test(w.t) && +w.t >= 1 && +w.t <= 31).sort((a, b) => a.x - b.x);
+  let best = [];
+  for (const y of new Set(nums.map(w => Math.round(w.y)))) {
+    const row = nums.filter(w => Math.abs(w.y - y) < Math.max(2, w.h * .4)); let run = [];
+    const end = () => { if (run.length > best.length) best = run; };
+    for (const w of row) {
+      const p = run[run.length - 1];
+      if (p && !(+w.t === +p.t + 1 || (+w.t === 1 && +p.t >= 28))) { end(); run = []; }
+      run.push(w);
+    }
+    end();
+  }
+  return best.length >= 5 ? best : null;
+}
+// 何年何月か：書いてある月と曜日が合う年を、今日に近い順に探す
+function planStart(day1, mon, dow) {
+  const t = new Date(); let hit = null;
+  for (let i = 0; i <= 18 && !hit; i++) for (const s of i ? [i, -i] : [0]) {
+    const d = new Date(t.getFullYear(), t.getMonth() + s, day1);
+    if (d.getDate() !== day1 || (mon && d.getMonth() + 1 !== mon) || (dow && DOW[d.getDay()] !== dow)) continue;
+    hit = d; break;
+  }
+  return hit;
+}
+function readPlanPage(words) {
+  const dates = planDates(words); if (!dates) return [];
+  const left = dates[0].x0, pitch = (dates[dates.length - 1].x - dates[0].x) / (dates.length - 1);
+  const labels = words.filter(w => PLAN_ROW.test(w.t) && w.x1 < left + pitch * .5 && w.y > dates[0].y);
+  if (!labels.length) return [];
+  const dows = dates.map(d => words.filter(w => /^[日月火水木金土]$/.test(w.t) && w.y > d.y && w.y - d.y < d.h * 4 && Math.abs(w.x - d.x) < pitch * .4).sort((a, b) => a.y - b.y)[0]?.t || '');
+  const mon = words.filter(w => /^(\d{4}年)?\d{1,2}月$/.test(w.t) && w.x < left && Math.abs(w.y - dates[0].y) < dates[0].h * 4).map(w => +w.t.match(/(\d{1,2})月/)[1]).find(m => m >= 1 && m <= 12) || 0;
+  let start = planStart(+dates[0].t, mon, dows[0]), warn = '';
+  if (!start) { start = planStart(+dates[0].t, mon, '') || new Date(); warn = '工程表の曜日と合う月が見つかりません。月を確かめてください。'; }
+  else if (!mon) warn = '工程表に月が見つからないので、曜日から決めました。月を確かめてください。';
+  return labels.map(lb => {
+    // 行の高さは、左の見出しの上下の間隔から決める
+    const gaps = words.filter(w => w !== lb && w.x < left && Math.abs(w.y - lb.y) > lb.h * .6 && !/^\d/.test(w.t)).map(w => Math.abs(w.y - lb.y));
+    const band = Math.min(...gaps, lb.h * 4) / 2, cells = dates.map(() => ({ v: [], off: 0 })), rest = [];
+    for (const w of words) {
+      if (w.x < left - pitch * .5 || Math.abs(w.y - lb.y) >= band) continue;
+      let used = false;
+      for (const m of w.t.matchAll(/(\d{1,2})\s*[人名]/g)) {
+        const x = w.x0 + (w.x1 - w.x0) * (m.index + m[0].length / 2) / w.t.length, i = Math.round((x - dates[0].x) / pitch);
+        if (i < 0 || i >= dates.length) continue;
+        used = true; cells[i].v.push(+m[1]); cells[i].off = Math.max(cells[i].off, Math.abs(x - dates[i].x) / pitch);
+      }
+      if (!used) rest.push(w.t);
+    }
+    return { label: lb.t, start, warn, rest, band: { y: lb.y, h: band }, head: { y: dates[0].y, h: dates[0].h },
+      days: cells.map((c, i) => ({ d: ds(addDays(start, i)), n: c.v.length ? Math.max(...c.v) : null,
+        q: c.v.length > 1 ? `${c.v.join('人と')}人が重なっています` : c.off > .36 ? '日付の境目に書いてあります' : dows[i] && DOW[addDays(start, i).getDay()] !== dows[i] ? '曜日が合いません' : '' })) };
+  });
+}
+async function readPlanPdf(file) {
+  const { m, base } = await loadPdfJs();
+  const doc = await m.getDocument({ data: new Uint8Array(await file.arrayBuffer()), cMapUrl: base + 'cmaps/', cMapPacked: true, standardFontDataUrl: base + 'standard_fonts/', isEvalSupported: false }).promise;
+  const sheets = []; let chars = 0, first = '';
+  const draw = async (page, scale) => { const vp = page.getViewport({ scale }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; return c; };
+  try {
+    for (let i = 1; i <= Math.min(doc.numPages, 24); i++) {
+      const page = await doc.getPage(i), vp = page.getViewport({ scale: 1 }), items = (await page.getTextContent()).items;
+      chars += items.length;
+      const got = readPlanPage(planWords(items, vp.transform));
+      if (got.length) {
+        // 確かめるための写し：日付の行と、読んだ行だけを切り出して重ねる
+        const k = Math.min(2.4, 2400 / vp.width), c = await draw(page, k);
+        for (const g of got) {
+          const a = [Math.max(0, (g.head.y - g.head.h) * k), g.head.h * 4 * k], b = [(g.band.y - g.band.h * 1.1) * k, g.band.h * 2.6 * k], o = document.createElement('canvas');
+          o.width = c.width; o.height = a[1] + b[1] + 4; const x = o.getContext('2d');
+          x.fillStyle = '#1a3a5f'; x.fillRect(0, 0, o.width, o.height);
+          x.drawImage(c, 0, a[0], c.width, a[1], 0, 0, c.width, a[1]); x.drawImage(c, 0, b[0], c.width, b[1], 0, a[1] + 4, c.width, b[1]);
+          sheets.push({ ...g, page: i, pic: o.toDataURL('image/png') });
+        }
+      } else if (i === 1) first = (await draw(page, Math.min(2, 1800 / vp.width))).toDataURL('image/jpeg', .85);
+    }
+    return { sheets, chars, first, pages: doc.numPages };
+  } finally { doc.destroy(); }
+}
+// Claude の答えなど、1行に「1/5(火) 4」と書いた文を読む
+function readPlanText(text) {
+  const days = [], bad = [];
+  for (const raw of String(text).normalize('NFKC').split(/\n/)) {
+    const line = raw.replace(/[*|`]/g, ' ').trim(); if (!line) continue;
+    const m = line.match(/^[-・\s]*(?:(\d{4})\s*[-\/年]\s*)?(\d{1,2})\s*[-\/月]\s*(\d{1,2})\s*日?\s*(?:[((]?\s*([日月火水木金土])(?:曜日?)?\s*[))]?)?[\s:,、=→]*(\d{1,2}|\?|なし|-)\s*[人名]?\s*$/);
+    if (!m) { bad.push(line.slice(0, 30)); continue; }
+    const [, y, mo, da, dow, n] = m;
+    let d = y ? new Date(+y, mo - 1, +da) : planStart(+da, +mo, ''), q = '';
+    if (!d || d.getMonth() + 1 !== +mo) { bad.push(line.slice(0, 30)); continue; }
+    if (dow && DOW[d.getDay()] !== dow) q = '曜日が合いません';
+    if (n === '?') q = '読めなかった日です';
+    days.push({ d: ds(d), n: n === '?' ? null : /\d/.test(n) ? +n : 0, q, keep: n === '?' });
+  }
+  const by = new Map(days.map(x => [x.d, x])), ks = [...by.keys()].sort();
+  // 間の書いていない日も出す（「人数が書いていない日は 0名」の扱いを PDF とそろえる）
+  if (ks.length > 1 && (pd(ks[ks.length - 1]) - pd(ks[0])) / 864e5 <= 100) for (let d = pd(ks[0]); ds(d) < ks[ks.length - 1]; d = addDays(d, 1)) if (!by.has(ds(d))) by.set(ds(d), { d: ds(d), n: null, q: '' });
+  return { days: [...by.values()].sort((a, b) => a.d < b.d ? -1 : 1), bad };
+}
+function openPlanReader() {
+  const sites = sortedSites(false).filter(s => s.kind !== 'off');
+  if (!sites.length) { toast('先に「現場の登録」で現場を追加してください', true); return; }
+  // sheets＝読み取った表（PDF は1ページ1つ）。blank0＝人数の書いていない日を 0名にする
+  const P = { sheets: [], blank0: true, busy: '', msg: '', pic: '', seq: 0, now: {} };
+  const f = formModal(`<h3>工程表から必要人数を入れる</h3>
+    <div class="mrow2"><label class="mrow">現場<select name="site"><option value="">選んでください</option>${sites.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label>
+      <label class="mrow" style="flex:0 1 110px">区分<select name="sh"></select></label></div>
+    <label class="mrow">工程表（PDF か写真）<input type="file" name="file" accept="application/pdf,image/*"></label>
+    <div id="planOut"></div>`, f => savePlan(f), 'この人数を入れる');
+  f.classList.add('planBox');
+  const out = f.querySelector('#planOut'), el = f.elements, okBtn = f.querySelector('.btn.primary');
+  const shifts = () => { const s = S.company?.sites?.[el.site.value]; el.sh.innerHTML = [...(s ? siteShift(s) : 'D')].map(x => `<option value="${x}">${SH[x]}</option>`).join(''); };
+  const all = () => P.sheets.filter(s => s.on).flatMap(s => s.days);
+  // 今の必要人数は、画面に出していない週の分も要るので、そのつど読む
+  const loadNow = async () => {
+    const want = [...new Set(P.sheets.flatMap(s => s.days).map(x => wkOf(x.d)))].filter(m => !(m in P.now)), seq = P.seq;
+    if (!want.length) return;
+    try { const got = await Promise.all(want.map(m => store.getWeek(m))); want.forEach((m, i) => { P.now[m] = got[i] || {}; }); if (seq === P.seq && f.isConnected) marks(); }
+    catch (e) { toast('今の必要人数を読み込めませんでした：' + errMsg(e), true); }
+  };
+  const nowOf = key => { const sid = el.site.value, v = P.now[wkOf(key)]?.need?.[sid]?.[key]; return Number.isInteger(v) ? v : baseNeed(sid, key); };
+  // その日に入れる人数。null は「変えない」
+  const toSet = x => x.n != null ? x.n : P.blank0 && !x.keep ? 0 : null;
+  const months = d => { const o = []; for (let i = -6; i <= 14; i++) o.push(new Date(new Date().getFullYear(), new Date().getMonth() + i, 1)); if (!o.some(m => monthKey(m) === monthKey(d))) o.push(new Date(d.getFullYear(), d.getMonth(), 1)); return o.map(m => `<option value="${monthKey(m)}" ${monthKey(m) === monthKey(d) ? 'selected' : ''}>${monthLabel(monthKey(m))}</option>`).join(''); };
+  const cal = (s, si) => {
+    const a = pd(s.days[0].d), z = pd(s.days[s.days.length - 1].d), by = new Map(s.days.map((x, i) => [x.d, i])); let h = '';
+    for (let d = mondayOf(a); d <= addDays(mondayOf(z), 6); d = addDays(d, 1)) {
+      const i = by.get(ds(d));
+      h += i == null ? '<div class="pd out"></div>' : `<label class="pd${isRestDay(d) ? ' rest' : ''}${s.days[i].q ? ' q' : ''}" ${s.days[i].q ? `title="${esc(s.days[i].q)}"` : ''}><span>${d.getDate() === 1 || i === 0 ? md(d) : d.getDate()}</span><input type="number" min="0" max="99" step="1" inputmode="numeric" data-s="${si}" data-i="${i}" value="${s.days[i].n ?? ''}" aria-label="${dayLabel(ds(d))}の人数"><small></small></label>`;
+    }
+    return `<div class="pcal">${['月', '火', '水', '木', '金', '土', '日'].map(x => `<b>${x}</b>`).join('')}${h}</div>`;
+  };
+  // 数字の下の「今 4名」と、下のまとめの行
+  const marks = () => {
+    const site = el.site.value, sh = el.sh.value; let ch = 0;
+    out.querySelectorAll('.pd input').forEach(x => {
+      const s = P.sheets[+x.dataset.s], r = s.days[+x.dataset.i], key = slotKey(r.d, sh), v = toSet(r), known = site && wkOf(key) in P.now, now = known ? nowOf(key) : null, diff = s.on && known && v != null && v !== now;
+      x.placeholder = v == null ? '－' : '0'; x.parentElement.classList.toggle('ch', !!diff); if (diff) ch++;
+      x.nextElementSibling.textContent = diff ? `今${now}` : '';
+    });
+    const days = all(), sum = $('#planSum', f), n = days.filter(x => x.n > 0);
+    if (sum) sum.innerHTML = !P.sheets.length ? '' : `人数のある日 <b>${n.length}日</b>・合計 <b>${n.reduce((a, x) => a + x.n, 0)}名</b>` + (site ? `／今と変わる日 <b>${ch}日</b>` : '／現場を選ぶと、今の人数と比べます');
+    okBtn.disabled = !days.length || !!P.busy;
+  };
+  const paint = () => {
+    const q = P.sheets.flatMap(s => s.days.filter(x => x.q).map(x => `${dayLabel(x.d)}：${x.q}`));
+    out.innerHTML = (P.busy ? `<p class="hint">${esc(P.busy)}</p>` : '') + (P.msg ? `<p class="planMsg">${esc(P.msg)}</p>` : '')
+      + (P.pic ? `<div class="planPic big"><img src="${P.pic}" alt="選んだ工程表"></div>
+        <div class="planHow"><b>写真は、Claude に読ませて貼り付けます</b><ol><li><button type="button" class="mini" data-k="ask">頼む文をコピー</button> を押す</li><li><a href="https://claude.ai/new" target="_blank" rel="noopener">Claude を開き</a>、この写真を付けて、文を貼って送る</li><li>返ってきた答えを、下に貼る</li></ol>
+        <textarea name="ans" rows="4" placeholder="1/5(火) 4&#10;1/6(水) 0"></textarea><p class="hint">1行に1日ずつ、手で書いても読めます。</p></div>` : '')
+      + P.sheets.map((s, i) => `<section class="planSheet${s.on ? '' : ' off'}"><div class="planHead"><label><input type="checkbox" data-on="${i}" ${s.on ? 'checked' : ''}> ${s.page ? `${s.page}ページ目「${esc(s.label)}」` : '読み取った人数'}</label><select data-mon="${i}" aria-label="月">${months(pd(s.days[0].d))}</select></div>
+        ${s.warn ? `<p class="planMsg">${esc(s.warn)}</p>` : ''}${s.pic ? `<div class="planPic"><img src="${s.pic}" alt="工程表の、読み取った行"></div>` : ''}${cal(s, i)}
+        ${s.rest?.length ? `<p class="hint">この行にある、人数以外の文字：${esc(s.rest.join('、').slice(0, 120))}</p>` : ''}</section>`).join('')
+      + (q.length ? `<p class="planMsg">確かめてください（黄色の日）\n${esc(q.slice(0, 12).join('\n'))}</p>` : '')
+      + (P.sheets.length ? `<label class="planOpt"><input type="checkbox" name="blank0" ${P.blank0 ? 'checked' : ''}> 人数が書いていない日は 0名にする</label><p id="planSum" class="planSum"></p>` : '');
+    const im = $('.planPic.big img', f); if (im) im.onerror = () => { im.parentElement.innerHTML = '<p class="hint" style="padding:0 10px 8px">この写真はここには出せませんが、このまま進められます。</p>'; };
+    marks(); loadNow();
+  };
+  const text = v => {
+    const r = readPlanText(v);
+    P.sheets = r.days.length ? [{ on: true, days: r.days }] : [];
+    P.msg = r.bad.length && v.trim() ? `読めなかった行が ${r.bad.length} 行あります：${r.bad.slice(0, 4).join('／')}` : '';
+    const ans = v, at = document.activeElement?.name === 'ans' ? el.ans.selectionStart : null;
+    paint(); if (el.ans) { el.ans.value = ans; if (at != null) { el.ans.focus(); el.ans.setSelectionRange(at, at); } }
+  };
+  el.site.addEventListener('change', () => { shifts(); marks(); });
+  el.sh.addEventListener('change', marks);
+  el.file.addEventListener('change', async () => {
+    const file = el.file.files[0], seq = ++P.seq; if (!file) return;
+    P.sheets = []; P.msg = ''; if (P.pic.startsWith('blob:')) URL.revokeObjectURL(P.pic); P.pic = '';
+    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { P.pic = URL.createObjectURL(file); P.busy = ''; paint(); return; }
+    P.busy = '工程表を読んでいます…'; paint();
+    try {
+      const r = await readPlanPdf(file); if (seq !== P.seq || !f.isConnected) return;
+      const seen = new Set();
+      P.sheets = r.sheets.map(s => { const k = monthKey(s.start), on = !seen.has(k); seen.add(k); return { ...s, on }; });
+      if (!r.sheets.length) { P.pic = r.first; P.msg = r.chars ? 'このPDFには「交通誘導員」「警備員」の行か、日付の行が見つかりませんでした。' : 'このPDFには文字が入っていません（紙を読み取ったPDFなど）。写真と同じやり方で入れてください。'; }
+      else if (r.sheets.length > seen.size) P.msg = '同じ月の表が2つ以上あります。使う方だけにチェックを付けてください。';
+    } catch (e) { if (seq !== P.seq) return; console.error(e); P.msg = 'PDFを読めませんでした：' + (/password/i.test(e?.name || '') ? 'パスワードが付いています。' : errMsg(e)); }
+    P.busy = ''; if (f.isConnected) paint();
+  });
+  f.addEventListener('input', e => {
+    const x = e.target;
+    if (x.name === 'ans') text(x.value);
+    else if (x.dataset.i != null) { const r = P.sheets[+x.dataset.s].days[+x.dataset.i], v = Number(x.value); r.n = x.value === '' || !Number.isInteger(v) || v < 0 || v > 99 ? null : v; r.keep = false; marks(); }
+  });
+  f.addEventListener('change', e => {
+    const x = e.target;
+    if (x.name === 'blank0') { P.blank0 = x.checked; marks(); }
+    else if (x.dataset.on) { P.sheets[+x.dataset.on].on = x.checked; x.closest('.planSheet').classList.toggle('off', !x.checked); marks(); }
+    else if (x.dataset.mon) {   // 月を直したら、同じ日にちのまま動かす
+      const s = P.sheets[+x.dataset.mon], [y, m] = x.value.split('-').map(Number), a = pd(s.days[0].d), to = new Date(y, m - 1, a.getDate());
+      s.days = s.days.map(r => ({ ...r, d: ds(addDays(to, Math.round((pd(r.d) - a) / 864e5))), q: r.q === '曜日が合いません' ? '' : r.q })); s.warn = ''; P.seq++; paint();
+    }
+  });
+  f.addEventListener('click', e => { if (!e.target.closest('[data-k=ask]')) return;
+    navigator.clipboard.writeText(PLAN_ASK).then(() => toast('頼む文をコピーしました。Claude に、写真と一緒に送ってください'), () => { P.msg = '自動でコピーできませんでした。次の文を選んでコピーしてください。\n\n' + PLAN_ASK; paint(); });
+  });
+  function savePlan() {
+    const sid = el.site.value, sh = el.sh.value, s = S.company?.sites?.[sid];
+    if (!s) { toast('現場を選んでください', true); el.site.focus(); return false; }
+    if ([...out.querySelectorAll('.pd input')].some(x => !x.checkValidity())) { toast('人数は 0〜99 の数字で入れてください', true); return false; }
+    const want = new Map(); for (const x of all()) { const v = toSet(x); if (v != null) want.set(slotKey(x.d, sh), v); }
+    if (!want.size) { toast('入れる人数がありません', true); return false; }
+    okBtn.disabled = true;
+    (async () => {
+      try {
+        // 開いている間にほかの端末が変えたかもしれないので、書く直前に読み直す
+        const ms = [...new Set([...want.keys()].map(wkOf))], got = await Promise.all(ms.map(m => store.getWeek(m)));
+        ms.forEach((m, i) => { P.now[m] = got[i] || {}; });
+        const byWeek = {}, done = []; let zero = 0;
+        for (const [k, n] of want) {
+          // 基本と同じなら上書きを消す（後で基本の人数を変えたときに付いていくように）
+          const v = n === baseNeed(sid, k) ? null : n, o = P.now[wkOf(k)]?.need?.[sid]?.[k], old = Number.isInteger(o) ? o : null;
+          if (old === v) continue;
+          ((byWeek[wkOf(k)] ||= {})[sid] ||= {})[k] = v; n ? done.push(`${md(pd(k))}→${n}名`) : zero++;
+        }
+        const cnt = done.length + zero;
+        if (!cnt) { toast('今の必要人数と同じなので、変えた日はありません'); f.querySelector('[data-k=no]').click(); return; }
+        if (await store.setNeeds(byWeek, `現場「${s.name}」の${SH[sh]}の必要人数を、工程表から ${cnt} 日分入れた（${[...done, zero && `0名にした日 ${zero}日`].filter(Boolean).join('、')}）`)) { toast(`「${s.name}」の必要人数を ${cnt} 日分入れました`); f.querySelector('[data-k=no]').click(); return; }
+      } catch (e) { toast('入れられませんでした：' + errMsg(e), true); }
+      okBtn.disabled = false;
+    })();
+    return false;   // 書き終わるまで閉じない
+  }
+  shifts(); marks();
 }
 
 /* ---- 現場の住所・画面の中に出す入力の画面 ---- */
@@ -3093,6 +3370,7 @@ app.addEventListener('click', e => {
     case 'memo': if (S.role === 'edit') startMemo(b); break;
     case 'fill': fillRow(d.pid); break;
     case 'copyPrev': copyPrevWeek(); break;
+    case 'readPlan': openPlanReader(); break;
     case 'print': printWeek(); break;
     case 'openView': window.open(viewerUrl(), '_blank'); break;
     case 'copyUrl': copyText(d.u === 'editor' ? editorUrl() : d.u === 'manual' ? manualUrl() : d.u === 'page' ? location.origin + location.pathname : viewerUrl(),
