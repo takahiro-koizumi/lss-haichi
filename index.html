@@ -316,9 +316,6 @@ a.btn{display:inline-block;text-decoration:none;color:var(--ink)}a.btn.primary{c
 .vnav button{border:1px solid var(--line2);background:#fff;border-radius:8px;padding:8px 6px;font-size:15px}
 .vnav button.on{background:var(--dark);color:#fff;border-color:var(--dark)}
 .vrange{text-align:center;font-weight:700;font-size:17px;margin:10px 0}
-.vtabs{display:grid;grid-template-columns:1fr 1fr;background:#e9ebee;border-radius:10px;padding:3px;gap:3px;margin-bottom:12px}
-.vtabs button{border:0;background:transparent;border-radius:8px;padding:8px;font-size:16px}
-.vtabs button.on{background:#fff;font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.1)}
 .vpick{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
 .vpick select{flex:1;font-size:17px;padding:8px;border:1px solid var(--line2);border-radius:6px;background:#fff;min-width:0}
 .vhint{text-align:center;color:var(--sub)}
@@ -341,7 +338,6 @@ a.btn{display:inline-block;text-decoration:none;color:var(--ink)}a.btn.primary{c
 .vnote{font-size:14px;color:#444;white-space:pre-wrap;word-break:break-all;margin-top:2px}
 .vday>:not(.vd){grid-column:2}
 .vaddr{display:inline-block;font-size:14px;color:#1d4f91;text-decoration:underline;word-break:break-all;margin-top:2px}   /* 現場の住所（地図のリンク） */
-.vaddrs{background:#fff;border-color:var(--line)}
 .vsm{font-size:14px;color:#7a4b00;background:#fff8d6;border-radius:6px;padding:3px 8px;margin-top:4px;white-space:pre-wrap;word-break:break-all}
 .vsm.mcol,.vwi .vnote.mcol{background:var(--mb);color:var(--mf)}   /* 事務所がメモに付けた色 */
 .vwi .vnote.mcol{border-radius:6px;padding:3px 8px}
@@ -353,7 +349,6 @@ a.btn{display:inline-block;text-decoration:none;color:var(--ink)}a.btn.primary{c
 .vwi .vs{font-size:16px}
 .furi{display:inline-flex;flex-direction:column;line-height:1.3}
 .furi .fk{font-size:.6em;font-weight:400;color:var(--sub)}
-.vall{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:10px}
 .vdemo{text-align:center;font-size:12px;color:#9a5a00}
 .vfoot{text-align:center;margin-top:28px}
 
@@ -363,17 +358,12 @@ table.vt{border-collapse:collapse;font-size:13px;min-width:100%}
 .vt thead th.sun{background:var(--sun);color:var(--sunink)}
 .vt thead th.sat{color:var(--satink)}
 .vt tbody th{background:#fafaf8;font-weight:600;word-break:break-all}
-.vall .vt tbody th,.vall .vt thead th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 var(--line);width:100px;min-width:100px;max-width:100px}
-.vall .vt thead th:first-child{background:var(--head)}
 .vt tbody th .fk{display:block;font-size:10px;font-weight:400;color:var(--sub)}
 .vt td{min-width:110px}
 .vt .furi .fk{font-size:10px}
 .vt .furi .tr{font-size:12px;color:var(--ink)}
 .vt td.off{background:var(--off)}
-.vt td.tdy{box-shadow:inset 0 0 0 2px var(--accent)}
 .vt td.col{background:var(--sc);box-shadow:inset 3px 0 0 var(--sb)}
-.vt td.col.tdy{box-shadow:inset 3px 0 0 var(--sb),inset 0 0 0 2px var(--accent)}
-.vt tr.me th{background:#fff4e5}
 .vt .vnote{font-size:11px}
 /* 隊員の画面「自分」：月の集計（その月に何日どこへ行くか） */
 .vmon{margin-top:14px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
@@ -744,7 +734,7 @@ const S = {
   ptrDown: false,        // ホワイトボードを押している間も同じ（押した物が消えると click が出ない）
   sortBy: { people: 'color', sites: 'color' }, sortUndo: null,   // まとめて並べ替え：前に選んだ並べ方と、元に戻すための並び {coll, before, after}
   rowDrag: null,         // 登録の一覧の行を動かしている間 {tr}。このときも描き直さない
-  vtab: 'me', me: '',
+  me: '',
   member: null,          // 隊員としてログインしているとき {pid}（クラウドの隊員の画面）
   preview: false,        // 事務所の人が隊員の画面を開いているとき（名前を選んで見るだけ。報告はできない）
   vform: 'login', vmail: '', vnote: '',   // 隊員のログイン画面：ログイン login／はじめて reg／パスワードを忘れた reset
@@ -1276,7 +1266,7 @@ const viewerMonth = () => firstOfMonth(addDays(S.weekStart, 3));   // 隊員の�
 const yesterdayStr = () => ds(addDays(new Date(), -1));
 function watchWanted() {
   if (S.screen !== 'app' || !store) return [];
-  if (S.role === 'view') return S.vtab === 'me' && S.me ? [...mondaysOf(viewerMonth()), wkOf(todayStr()), wkOf(yesterdayStr())].map(m => 'w:' + m) : [];
+  if (S.role === 'view') return S.me ? [...mondaysOf(viewerMonth()), wkOf(todayStr()), wkOf(yesterdayStr())].map(m => 'w:' + m) : [];
   if (S.tab === 'table' && S.view === 'month') return mondaysOf(S.month).map(m => 'w:' + m);
   if (S.tab === 'attend') return ['w:' + wkOf(S.attDay)];
   return [];
@@ -1311,7 +1301,7 @@ const repOf = (key, pid) => S.rep[repId(key, pid)] || null;
 function repWanted() {
   if (S.screen !== 'app' || !store) return null;
   if (S.role === 'view') {
-    if (S.vtab !== 'me' || !S.me) return null;
+    if (!S.me) return null;
     const t = todayStr();
     return { key: `v:${S.me}:${t}`, ids: dutyKeys().map(k => repId(k, S.me)) };
   }
@@ -3068,9 +3058,9 @@ function copyPlan(prev) {
   }
   return { out, n, over, ro, skipped, both };
 }
-function allTable(people, days, print) {
-  if (!people.length) return `<div class="empty">${print ? '表示する人がいません' : 'まだ誰も登録されていません'}</div>`;
-  const today = todayStr();
+// 印刷する、隊員ごとの1週間の表
+function allTable(people, days) {
+  if (!people.length) return '<div class="empty">表示する人がいません</div>';
   const one = (p, key) => {
     if (isHelp(p)) return Object.entries(helpMap(cellOf(p.id, key))).map(([sid, n]) => {
       const s = S.company.sites[sid], ca = colorAttr(s, 'aslot');
@@ -3084,9 +3074,9 @@ function allTable(people, days, print) {
   return `<table class="vt"><thead><tr><th>隊員</th>${days.map(d => {
     const h = holidayName(ds(d));
     return `<th class="${dayCls(d)}">${md(d)}<br>${DOW[d.getDay()]}${h ? `<div class="hol">${esc(h)}</div>` : ''}</th>`;
-  }).join('')}</tr></thead><tbody>${people.map(p => `<tr class="${!print && p.id === S.me ? 'me' : ''}"><th>${p.kana ? `<span class="fk">${esc(p.kana)}</span>` : ''}${esc(p.name)}</th>${days.map(d => {
+  }).join('')}</tr></thead><tbody>${people.map(p => `<tr><th>${p.kana ? `<span class="fk">${esc(p.kana)}</span>` : ''}${esc(p.name)}</th>${days.map(d => {
     const k = ds(d);
-    return `<td class="${!print && k === today ? 'tdy' : ''}">${one(p, k)}${one(p, slotKey(k, 'N'))}</td>`;
+    return `<td>${one(p, k)}${one(p, slotKey(k, 'N'))}</td>`;
   }).join('')}</tr>`).join('')}</tbody></table>`;
 }
 // 現場名（ふりがなを上に）
@@ -3095,7 +3085,7 @@ function printWeek() {
   const title = (h, sub) => `<h1>${esc(S.company.name)}　${h}<small>${sub}</small></h1>`;
   $('#print').innerHTML = S.view === 'month'
     ? title(`月の集計（${S.sumBy === 'site' ? '現場別' : '隊員別'}）`, monthLabel(monthKey(S.month))) + monthSummary(true)
-    : title('警備配置表', weekRange(weekDays())) + (S.view === 'board' ? boardPrint() : allTable(visiblePeople(), weekDays(), true));
+    : title('警備配置表', weekRange(weekDays())) + (S.view === 'board' ? boardPrint() : allTable(visiblePeople(), weekDays()));
   window.print();
 }
 // ホワイトボードで見ているときの印刷：現場×日のマスに名前を並べる（日曜・祝日の未配置は休みなので書かない）
@@ -3488,7 +3478,7 @@ function viewerUrl() {
 function settingsBody() {
   return `<label class="row">会社名<input id="coNameIn" value="${esc(S.company?.name || '')}" maxlength="40"></label>
     <h3>隊員の画面</h3>
-    <p>このURLかQRコードを、隊員のスマホで開いてもらいます。予定を見ることと、自分の出勤・退勤の報告ができます。配置を書き換えることはできません。</p>
+    <p>このURLかQRコードを、隊員のスマホで開いてもらいます。自分の予定を見ることと、自分の出勤・退勤の報告ができます。ほかの隊員の予定は出ません。配置を書き換えることはできません。</p>
     <ol class="steps"><li>事務所が「隊員の登録」に、その人のログイン用メールを入れます。</li><li>隊員はURLを開き、「はじめての方」からパスワードを決めます。</li><li>届いた確認メールのリンクを押すと使えるようになります。次からはログインしたままです。</li></ol>
     <div class="urlrow"><input readonly value="${esc(viewerUrl())}" aria-label="隊員用URL"><button class="btn" data-act="copyUrl">コピー</button>${lineBtn(LINE_TEXT.viewer, viewerUrl())}<button class="btn" data-act="openView">開く ↗</button></div>
     <div id="qr" class="qr"></div>
@@ -3557,24 +3547,22 @@ function renderViewer() {
   const c = S.company;
   if (S.notFound) { app.innerHTML = viewerShell('<div class="empty">配置表が見つかりません。<br>URLを確かめてください。</div>'); return; }
   if (!c) { app.innerHTML = viewerShell(loadingHtml()); return; }
-  const days = weekDays(), people = sortedPeople(false).filter(p => !isVehicle(p));
-  const mine = people.filter(p => !isHelp(p));   // 名前で選べるのは隊員だけ
+  const days = weekDays(), mine = sortedPeople(false).filter(canLogin);   // 名前で選べるのは隊員だけ（協力会社と車両は出さない）
   if (S.member) S.me = S.member.pid;   // ログインした本人だけ。ほかの名前は選べない
   if (S.me && !mine.some(p => p.id === S.me)) S.me = '';
   app.innerHTML = viewerShell(`
     <header class="vtop"><div class="vco">${esc(c.name)}</div><h1>警備配置表</h1></header>
-    <div class="vtabs"><button data-act="vtab" data-v="me" class="${S.vtab === 'me' ? 'on' : ''}">自分</button><button data-act="vtab" data-v="all" class="${S.vtab === 'all' ? 'on' : ''}">みんな</button></div>
     ${S.preview ? '<p class="vpre">事務所の確認用の画面です。名前を選ぶと、その隊員に見える予定が出ます。報告は、本人がログインしたときだけできます。</p>' : ''}
-    ${S.vtab !== 'me' ? '' : S.member
+    ${S.member
       ? (S.me ? `<div class="vme"><span><b>${esc(personLabel(S.me))}</b> さん</span></div>` + dutyCards() : '<p class="vhint">隊員の登録が見つかりません。事務所に連絡してください。</p>')
       : pickMe(mine) + (S.me ? dutyCards() : `<p class="vhint">${S.preview ? '名前を選んでください。' : '自分の名前を選ぶと、予定と出勤・退勤のボタンが出ます。'}</p>`)}
-    ${S.vtab === 'me' && !S.me ? '' : `<div class="vnav">
+    ${!S.me ? '' : `<div class="vnav">
       <button data-act="week" data-d="-7">◀ 前の週</button>
       <button data-act="week" data-d="0" class="${isThisWeek() ? 'on' : ''}">今週</button>
       <button data-act="week" data-d="7">次の週 ▶</button>
     </div>
     <div class="vrange">${md(days[0])}（${DOW[days[0].getDay()]}）〜 ${md(days[6])}（${DOW[days[6].getDay()]}）</div>
-    ${!S.weekLoaded ? loadingHtml() : S.vtab === 'me' ? meView(days) : `<div class="vall">${allTable(people, days, false)}</div>${addrList(people, days)}`}`}
+    ${S.weekLoaded ? meView(days) : loadingHtml()}`}
     ${S.mode === 'demo' ? '<p class="vdemo">お試しモード（この端末だけに保存）</p>' : ''}
     <footer class="vfoot">${S.preview ? '<button class="link" data-act="adminLogin">事務所の画面へ</button>' : S.member ? `${esc(S.user?.email || '')} でログイン中<br><button class="link" data-act="logout">ログアウト</button>` : ''}</footer>`);
 }
@@ -3648,16 +3636,10 @@ function monthCard() {
   const ids = Object.keys(x.sites).sort((a, b) => !isWorkSite(a) - !isWorkSite(b) || (order.indexOf(a) + 1 || 1e9) - (order.indexOf(b) + 1 || 1e9));
   return `<div class="vmon">${title}${row('勤務', `${x.D + x.N}回（日勤 ${x.D}・夜勤 ${x.N}）`, ' tot')}${ids.map(id => row(furi(S.company.sites[id]), `${x.sites[id]}${isWorkSite(id) ? '回' : '日'}`)).join('')}<p class="vmnote">これからの予定も入っています</p></div>`;
 }
-const weekSiteIds = (pids, days) => new Set(pids.flatMap(id => days.flatMap(d => [ds(d), slotKey(ds(d), 'N')].flatMap(k => sitesAt({ id, ...S.company.people[id] }, k)))));
-// 「みんな」：この週に誰かが行く現場の住所（地図のリンク）
-function addrList(people, days) {
-  const used = weekSiteIds(people.map(p => p.id), days), list = sortedSites(true).filter(s => used.has(s.id) && siteAddr(s.id));
-  if (!list.length) return '';
-  return `<div class="vweek vaddrs"><div class="vwh">📍 現場の住所</div>${list.map(s => `<div class="vwi"><div class="vs">${furi(s)}</div>${addrLink(siteAddr(s.id), 'vaddr')}</div>`).join('')}</div>`;
-}
 // この週に行く現場の「備考」（事務所がホワイトボードの右端に書いたもの）
 function weekMemos(days) {
-  const ids = [...weekSiteIds([S.me], days)].filter(id => id && S.company.sites[id] && memoOf(id, 'week'));
+  const mine = days.flatMap(d => [ds(d), slotKey(ds(d), 'N')].map(k => cellOf(S.me, k)?.site));
+  const ids = [...new Set(mine)].filter(id => id && S.company.sites[id] && memoOf(id, 'week'));
   if (!ids.length) return '';
   return `<div class="vweek"><div class="vwh">📌 現場の備考（この週）</div>${ids.map(id => {
     const mc = memoColorAttr(memoColorOf(id, 'week'));
@@ -3827,7 +3809,6 @@ app.addEventListener('click', e => {
       b.closest('.urlrow')?.querySelector('input')); break;
     case 'del': deleteItem(d.coll, d.id); break;
     case 'demoReset': ask('お試しデータを最初の状態に戻しますか？\n入力した内容はすべて消えます。', '戻す').then(ok => { if (ok) store.reset(); }); break;
-    case 'vtab': S.vtab = d.v; render(); break;
     case 'histMore': S.hist.n += 100; S.unsubH?.(); S.unsubH = null; startHistory(); break;
     case 'adminLogin':
       if (S.user) { location.href = location.origin + location.pathname; break; }
