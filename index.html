@@ -261,6 +261,42 @@ table.ptab{width:100%;border-collapse:collapse;margin:0 0 6px}
 .ptab td.pi{width:120px}
 .ptab input{width:100%;text-align:right;border:1px solid var(--line2);border-radius:6px;padding:5px 6px}
 .priceBox h4{margin:14px 0 4px;font-size:13px}
+/* シフトの希望・警備報告書 */
+.wm{display:inline-block;flex:none;font-style:normal;font-size:10px;line-height:1;padding:2px 3px;border-radius:3px;margin-right:4px;background:#fff;color:#1b6b3a;font-weight:700}
+.wm.wX{background:#ffe1e5;color:#b4233c}
+.wtag{font-size:11px;font-weight:700;color:#1b6b3a;margin-bottom:2px}
+.wtag.wX{color:#b4233c}
+.wcal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.wcal>i{font-style:normal;font-size:12px;color:var(--sub)}
+.wcal>i.sun,.wd.sun span{color:var(--sunink)}
+.wcal>i.sat,.wd.sat span{color:var(--satink)}
+.wd{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:50px;border:1px solid var(--line2);border-radius:8px;background:#fff;padding:2px}
+.wd span{font-size:12px;color:var(--sub)}
+.wd b{font-size:17px;min-height:22px;line-height:22px}
+.wd.wA{background:#e9f8ee;border-color:#8fd3a6}
+.wd.wD{background:#fff6da;border-color:#e6c65a}
+.wd.wN{background:#e8ecfb;border-color:#9aa9e6}
+.wd.wX{background:#fde3e5;border-color:#efa3ad}
+.wd.wX b{color:#b4233c}
+.wrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.wrow b{white-space:nowrap}
+.wrow span{flex:1;min-width:0;font-size:13px;color:var(--sub)}
+.vbtn{flex:none;border:1px solid var(--dark);background:#fff;color:var(--dark);border-radius:8px;padding:8px 14px;font-weight:700;font-size:14px}
+.dbtn2{display:block;width:100%;min-height:46px;margin-top:10px;border:2px solid var(--dark);border-radius:10px;font-size:16px;font-weight:700;color:var(--dark);background:#fff}
+.sigpad{display:block;width:100%;height:auto;aspect-ratio:600/220;border:1px dashed var(--line2);border-radius:8px;background:#fff;touch-action:none}
+.sum.wishT th,.sum.wishT td{padding:4px 5px;text-align:center}
+.sum.wishT thead th{min-width:28px}
+.sum.wishT th.sun{color:var(--sunink)}.sum.wishT th.sat{color:var(--satink)}
+.sum.wishT td.wA{background:#e9f8ee}.sum.wishT td.wD{background:#fff6da}.sum.wishT td.wN{background:#e8ecfb}.sum.wishT td.wX{background:#fde3e5;color:#b4233c;font-weight:700}
+.optrow{display:flex;gap:8px;align-items:flex-start;margin:8px 0;cursor:pointer}
+.optrow input{width:18px;height:18px;margin:2px 0 0;flex:none}
+.kview{font-size:14px;line-height:1.7;margin:0 0 12px;white-space:pre-wrap;word-break:break-word}
+.kview img{display:block;max-width:240px;border:1px solid var(--line);border-radius:6px;margin-top:4px}
+.krep .invTab th{width:26mm;background:#e8e8e8;text-align:left;font-weight:600;white-space:nowrap;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.krep .invTab td{white-space:pre-wrap;word-break:break-word}
+.krep tr.tall td{height:70mm;vertical-align:top}
+.krep tr.sig td{height:34mm}
+.krep img{max-height:26mm;max-width:80mm;vertical-align:middle;margin-left:6mm}
 /* 請求書（印刷して PDF にする。仮の様式） */
 .invPick{display:flex;flex-direction:column;gap:6px;margin:0 0 12px}
 .invPick label{display:flex;align-items:center;gap:8px;border:1px solid var(--line2);border-radius:6px;padding:7px 10px;cursor:pointer}
@@ -802,6 +838,8 @@ const S = {
   priv: { sites: {}, people: {} }, privLoaded: false,   // 契約先 priv.sites[現場ID] = {client}、隊員のメール priv.people[隊員ID] = {email}（隊員は読めない）
   attDay: todayStr(),    // 「出勤・退勤」で見ている日
   rep: {}, repKey: '', repLoaded: false, repErr: '',   // 出勤・退勤の報告 rep[報告ID]
+  // シフトの希望 wish.map[月_隊員ID]、警備報告書 krep.map[報告ID]。key＝今読んでいる範囲、off＝購読をやめる関数
+  wish: { key: '', map: {}, loaded: false, err: '', off: null }, krep: { key: '', map: {}, loaded: false, err: '', off: null },
 };
 let store = null;
 
@@ -995,14 +1033,17 @@ function seedDemo() {
   }
   const priv = { people: { p_demo0: { email: 'sato@example.com' }, p_demo1: { email: 'suzuki@example.com' } }, sites: { s_demo2: { client: 'お試し建設株式会社', priceD: 19000, priceN: 23000 }, s_demo3: { client: 'お試し工務店', priceD: 18000 }, s_demo4: { client: 'お試し水道株式会社', priceN: 22000 }, s_demo5: { client: 'お試し市 観光課', priceD: 17000 } } };
   Object.entries(people).forEach(([id, p]) => { if (p.kind !== 'vehicle') priv.people[id] = { ...priv.people[id], ...(p.kind === 'help' ? { payD: 15000, payN: 18000 } : p.kind === 'staff' ? { payD: 12000, payN: 14500 } : { payD: 10500, payN: 13000 }) }; });
-  return { company: { name: 'LSS（お試し）', people, sites }, weeks, editors: [], priv, reports };
+  // シフトの希望の見本（来週の分）
+  const wishes = {}, wput = (pid, n, v) => { const k = D(n), id = wishId(k.slice(0, 7), pid); (wishes[id] ||= { id, pid, month: k.slice(0, 7), days: {}, note: '', at: now }).days[k] = v; };
+  [7, 8, 9, 10, 11].forEach(n => { wput('p_demo3', n, n === 9 ? 'X' : 'A'); wput('p_demo4', n, 'N'); wput('p_demo6', n, n < 9 ? 'X' : 'A'); });
+  return { company: { name: 'LSS（お試し）', people, sites, opt: { wish: true, kreport: true } }, weeks, editors: [], priv, reports, wishes, kreps: {} };
 }
 function makeDemoStore() {
   const KEY = 'lss_demo_v1';
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
   let data = read();
   if (!data) { data = seedDemo(); write(); }
-  const fix = () => { data.editors ||= []; data.history ||= []; data.priv ||= { sites: {} }; data.reports ||= {}; };
+  const fix = () => { data.editors ||= []; data.history ||= []; data.priv ||= { sites: {} }; data.reports ||= {}; data.wishes ||= {}; data.kreps ||= {}; };
   fix();
   const subsC = new Set(), subsW = new Map(), subsE = new Set(), subsH = new Set(), subsP = new Set(), subsR = new Set();
   const week = m => clone(data.weeks[m] || { cells: {} });
@@ -1065,6 +1106,14 @@ function makeDemoStore() {
       if (rec) data.reports[id] = { id, date: dateOf(key), shift: shiftOf(key), pid, ...rec }; else delete data.reports[id];
       return done(hist);
     },
+    // シフトの希望と警備報告書（subsR は「今の中身を作る関数と届け先」の組なので、同じ入れ物を使う）
+    onWishes(months, cb) { const r = { get: () => clone(Object.values(data.wishes).filter(w => months.includes(w.month))), cb }; subsR.add(r); cb(r.get()); return () => subsR.delete(r); },
+    onWishIds(ids, cb) { const r = { get: () => clone(ids.map(id => data.wishes[id]).filter(Boolean)), cb }; subsR.add(r); cb(r.get()); return () => subsR.delete(r); },
+    async getWishes(months) { return clone(Object.values(data.wishes).filter(w => months.includes(w.month))); },
+    async setWish(pid, month, days, note) { const id = wishId(month, pid); data.wishes[id] = { id, pid, month, days, note, at: Date.now() }; return done(); },
+    onKreps(from, to, cb) { const r = { get: () => clone(Object.values(data.kreps).filter(k => k.date >= from && k.date <= to)), cb }; subsR.add(r); cb(r.get()); return () => subsR.delete(r); },
+    onKrepIds(ids, cb) { const r = { get: () => clone(ids.map(id => data.kreps[id]).filter(Boolean)), cb }; subsR.add(r); cb(r.get()); return () => subsR.delete(r); },
+    async setKrep(key, pid, rec) { const id = repId(key, pid); data.kreps[id] = { id, date: dateOf(key), shift: shiftOf(key), pid, ...rec, at: Date.now() }; return done(); },
     onEditors(cb) { subsE.add(cb); cb(clone(data.editors)); return () => subsE.delete(cb); },
     async addEditors(list, hist) { for (const e of list) if (!data.editors.includes(e)) data.editors.push(e); return done(hist); },
     async removeEditor(email, hist) { data.editors = data.editors.filter(x => x !== email); return done(hist); },
@@ -1081,6 +1130,8 @@ function makeDemoStore() {
    companies/{会社ID}/reports/{日付_区分_隊員ID} … 出勤・退勤の報告 {date, shift, pid, site, inAt, inBy, outAt, outBy}
                                     隊員は自分の出勤・退勤だけを1回ずつ書ける（時刻はサーバーの時刻）。直せるのは編集者だけ
    companies/{会社ID}/private/info … 契約先 {sites:{現場ID:{client}}} と隊員のメール {people:{隊員ID:{email}}}（編集者だけ。隊員に見せない）
+   companies/{会社ID}/wishes/{月_隊員ID} … シフトの希望 {pid, month, days:{日付:'A'|'D'|'N'|'X'}, note, at}。隊員は自分の分だけ読み書きできる
+   companies/{会社ID}/kreports/{日付_区分_隊員ID} … 警備報告書 {date, shift, pid, site, from, to, rest, work, trouble, text, signer, sign, at}。隊員は自分の分だけ読み書きできる
    acl/{会社ID}                  … 編集できる人のメールアドレス {editors:[…]}（編集者だけ読める）
    config/lock                   … 配置表を作った印。1つ作ったら以後は誰も作れない
    1マスずつ merge で書くので、2台で別のマスを同時に触っても消し合わない。
@@ -1197,6 +1248,21 @@ const Cloud = {
       for (const e of a?.del || []) b.delete(mref(e));
       for (const [e, pid] of Object.entries(a?.set || {})) b.set(mref(e), { pid });
     };
+    const wcol = F.collection(db, 'companies', cid, 'wishes'), kcol = F.collection(db, 'companies', cid, 'kreports');
+    const xDoc = s => { const v = s.data({ serverTimestamps: 'estimate' }); return { ...v, id: s.id, at: v.at?.toMillis?.() || 0 }; };
+    const xIds = (col, ids, cb, onErr) => {
+      const got = new Map();
+      const offs = ids.map(id => F.onSnapshot(F.doc(col, id), META, s => {
+        if (notYet(s)) return;
+        got.set(id, s.exists() ? xDoc(s) : null);
+        if (got.size === ids.length) cb([...got.values()].filter(Boolean));
+      }, e => { console.error(e); onErr?.(e); }));
+      return () => offs.forEach(f => f());
+    };
+    const xSend = async (ref, data) => {
+      try { await F.setDoc(ref, { ...data, at: F.serverTimestamp() }); return true; }
+      catch (e) { console.error(e); toast(String(e?.code || '').includes('permission-denied') ? '送れませんでした。事務所の設定がまだ終わっていません。事務所に伝えてください。' : '送れませんでした：' + errMsg(e), true); return false; }
+    };
     let histWarned = false;
     // 書き込みと編集履歴を1回のまとめ書き（batch）にする＝片方だけ残ることがない。
     // 履歴を書くルールがまだ公開されていないとき（permission-denied）は、履歴なしで書き直して知らせる
@@ -1286,6 +1352,14 @@ const Cloud = {
         const ref = F.doc(rcol, repId(key, pid)), ts = v => F.Timestamp.fromMillis(v);
         return commit(b => rec ? b.set(ref, { date: dateOf(key), shift: shiftOf(key), pid, ...rec, inAt: ts(rec.inAt), ...(rec.outAt ? { outAt: ts(rec.outAt) } : {}) }) : b.delete(ref), hist);
       },
+      /* シフトの希望と警備報告書。隊員は自分の分を1件ずつ読み、事務所は月・日でまとめて読む */
+      onWishes(months, cb, onErr) { return F.onSnapshot(F.query(wcol, F.where('month', 'in', months)), s => cb(s.docs.map(xDoc)), e => { console.error(e); onErr?.(e); }); },
+      onWishIds(ids, cb, onErr) { return xIds(wcol, ids, cb, onErr); },
+      async getWishes(months) { return (await F.getDocs(F.query(wcol, F.where('month', 'in', months)))).docs.map(xDoc); },
+      setWish(pid, month, days, note) { return xSend(F.doc(wcol, wishId(month, pid)), { pid, month, days, note }); },
+      onKreps(from, to, cb, onErr) { return F.onSnapshot(F.query(kcol, F.where('date', '>=', from), F.where('date', '<=', to)), s => cb(s.docs.map(xDoc)), e => { console.error(e); onErr?.(e); }); },
+      onKrepIds(ids, cb, onErr) { return xIds(kcol, ids, cb, onErr); },
+      setKrep(key, pid, rec) { return xSend(F.doc(kcol, repId(key, pid)), { date: dateOf(key), shift: shiftOf(key), pid, ...rec }); },
       onEditors(cb, onErr) { return F.onSnapshot(aref, s => { if (s.exists()) cb(s.data().editors || []); }, e => { console.error(e); onErr?.(e); }); },
       // 一覧を丸ごと書かず、足す・抜くだけを送る（2人が同時に触っても、片方の変更が消えない）
       addEditors(list, hist) { return commit(b => b.update(aref, { editors: F.arrayUnion(...list) }), hist); },
@@ -1313,6 +1387,7 @@ function stopData() {
   watching.clear(); clearTimeout(watchTimer);
   S.wk = {}; S.wkLoaded = new Set(); S.rep = {}; S.repKey = ''; S.repLoaded = false; S.repErr = '';
   S.priv = { sites: {}, people: {} }; S.privLoaded = false;
+  for (const n of ['wish', 'krep']) { S[n].off?.(); S[n] = { key: '', map: {}, loaded: false, err: '', off: null }; }
 }
 /* ---- 月の集計、「出勤・退勤」、隊員の画面で使う、何週分かのデータ。見ている画面に要る分だけ購読する ---- */
 const watching = new Map();   // 'w:月曜' → 購読をやめる関数
@@ -1348,6 +1423,7 @@ function ensureWatch() {
     }));
   }
   ensureReports();
+  ensureExtra('wish', wishWanted()); ensureExtra('krep', krepWanted());
 }
 
 /* ---- 出勤・退勤の報告 ---- */
@@ -1378,6 +1454,45 @@ function ensureReports() {
   };
   const bad = err => { if (S.repKey !== key) return; S.repLoaded = true; S.repErr = '出勤・退勤の報告を読めませんでした：' + errMsg(err); watchLater(); };
   S.unsubR = w.ids ? store.onReportIds(w.ids, got, bad) : store.onReports(w.from, w.to, got, bad);
+}
+/* ---- シフトの希望・警備報告書の購読（見ている画面に要る分だけ） ---- */
+const optOn = k => !!S.company?.opt?.[k];   // 設定の「隊員の機能」でオンにしたものだけ出す
+const wishId = (month, pid) => `${month}_${pid}`;
+const WISH = { A: ['○', '出られる'], D: ['日', '日勤だけ'], N: ['夜', '夜勤だけ'], X: ['休', '休み希望'] };
+const wishOf = (pid, date) => { const v = S.wish.map[wishId(date.slice(0, 7), pid)]?.days?.[date]; return WISH[v] ? v : ''; };
+const wishMonths = () => [0, 1, 2].map(n => monthKey(addMonths(firstOfMonth(new Date()), n)));   // 隊員が出せるのは今月から3か月
+function wishWanted() {
+  if (S.screen !== 'app' || !store || !optOn('wish')) return null;
+  if (S.role === 'view') {
+    if (!S.me) return null;
+    const ids = wishMonths().map(m => wishId(m, S.me));
+    return { key: 'v:' + ids.join(), sub: (cb, bad) => store.onWishIds(ids, cb, bad) };
+  }
+  if (S.tab !== 'table' || S.view === 'month') return null;
+  const ms = [...new Set([S.weekStart, addDays(S.weekStart, 6)].map(monthKey))];
+  return { key: 'e:' + ms.join(), sub: (cb, bad) => store.onWishes(ms, cb, bad) };
+}
+function krepWanted() {
+  if (S.screen !== 'app' || !store || !optOn('kreport')) return null;
+  if (S.role === 'view') {
+    if (!S.me) return null;
+    const ids = dutyKeys().map(k => repId(k, S.me));
+    return { key: 'v:' + ids.join(), sub: (cb, bad) => store.onKrepIds(ids, cb, bad) };
+  }
+  return S.tab === 'attend' ? { key: 'a:' + S.attDay, sub: (cb, bad) => store.onKreps(S.attDay, S.attDay, cb, bad) } : null;
+}
+function ensureExtra(name, want) {
+  const key = want?.key || '';
+  if (key === S[name].key) return;
+  S[name].off?.();
+  const st = S[name] = { key, map: {}, loaded: false, err: '', off: null };
+  if (!want) return;
+  st.off = want.sub(recs => {
+    if (S[name] !== st) return;
+    const next = Object.fromEntries(recs.map(r => [r.id, r])), same = st.loaded && stableJson(next) === stableJson(st.map);
+    st.map = next; st.loaded = true;
+    if (!same) watchLater();
+  }, err => { if (S[name] !== st) return; st.loaded = true; st.err = errMsg(err); watchLater(); });
 }
 // 報告の状態。wait＝これから／late＝予定の開始を過ぎたのに出勤の報告が無い／on＝勤務中／noout＝予定の終了を1時間過ぎたのに退勤の報告が無い／done＝退勤済み
 const REP_ST = { late: '出勤 未報告', noout: '退勤 未報告', on: '勤務中', wait: 'これから', done: '退勤済み' };
@@ -1649,7 +1764,8 @@ function tableBar() {
     ${viewSeg()}
     <input id="search" type="search" placeholder="隊員の名前で検索…" value="${esc(S.search)}" autocomplete="off">
     <span class="sp"></span>
-    <button class="btn" data-act="readPlan" title="工程表のPDF・Excel・写真や文章から、必要人数をまとめて入れます">工程表を読む</button>
+    ${optOn('wish') ? '<button class="btn" data-act="wishes">シフト希望</button>' : ''}
+    <button class="btn" data-act="readPlan" title=""工程表のPDF・Excel・写真や文章から、必要人数をまとめて入れます">工程表を読む</button>
     <button class="btn" data-act="copyPrev">前の週をコピー</button>
     <button class="btn" data-act="print">印刷</button>
   </div>`;
@@ -1706,7 +1822,8 @@ function gridTable() {
     ${days.map(d => {
       const k = ds(d);
       if (isHelp(p)) return `<td class="${isRestDay(d) ? 'rest' : ''}">${helpCell(p, k)}</td>`;
-      return `<td class="${hasDuty(p.id, k) ? '' : isRestDay(d) ? 'rest' : 'unset'}">${slot(p, k)}${slot(p, slotKey(k, 'N'))}</td>`;
+      const w = isVehicle(p) ? '' : wishOf(p.id, k);
+      return `<td class="${hasDuty(p.id, k) ? '' : isRestDay(d) ? 'rest' : 'unset'}">${w ? `<div class="wtag w${w}">希望：${WISH[w][1]}</div>` : ''}${slot(p, k)}${slot(p, slotKey(k, 'N'))}</td>`;
     }).join('')}
   </tr>`).join('')}</tbody></table>`;
 }
@@ -1890,11 +2007,14 @@ ${esc(issuerText({ ...v, name: '' }))}</div>
 }
 // 印刷の画面を開く。請求書だけ A4 縦にし、PDF のファイル名になる題名も一時的に変える（閉じたら戻す）
 function printInvoices(list, date, due) {
+  printPortrait(list.map(g => invoiceHtml(g, date, due)).join(''), `請求書_${monthLabel(monthKey(S.month))}${list.length === 1 ? '_' + (list[0].client || list[0].sites[0]) : ''}`);
+}
+function printPortrait(html, title) {
   const st = document.createElement('style'), old = document.title;
   st.textContent = '@page{size:A4 portrait;margin:14mm 15mm}';
   document.head.appendChild(st);
-  document.title = `請求書_${monthLabel(monthKey(S.month))}${list.length === 1 ? '_' + (list[0].client || list[0].sites[0]) : ''}`;
-  $('#print').innerHTML = list.map(g => invoiceHtml(g, date, due)).join('');
+  document.title = title;
+  $('#print').innerHTML = html;
   const done = () => { st.remove(); document.title = old; window.removeEventListener('afterprint', done); };
   window.addEventListener('afterprint', done);
   window.print();
@@ -1998,7 +2118,7 @@ function csvModal() {
 function attendBar() {
   const d = pd(S.attDay), t = S.attDay === todayStr();
   return `<div class="bar"><div class="seg"><button data-act="attDay" data-d="-1">◀ 前日</button><button data-act="attDay" data-d="0">今日</button><button data-act="attDay" data-d="1">翌日 ▶</button></div>
-    <div class="wk">${d.getFullYear()}年 ${dayLabel(S.attDay)}${t ? '<span class="today">今日</span>' : ''}</div><span class="sp"></span><span class="hint">夜勤は、始まった日の分に出ます</span></div>`;
+    <div class="wk">${d.getFullYear()}年 ${dayLabel(S.attDay)}${t ? '<span class="today">今日</span>' : ''}</div><span class="sp"></span><span class="hint">夜勤は、始まった日の分に出ます</span>${optOn('kreport') ? '<button class="btn" data-act="krepAll">この日の警備報告書をPDFに</button>' : ''}</div>`;
 }
 function attendRows() {
   const order = Object.fromEntries(sortedSites(true).map((s, i) => [s.id, i])), out = [];
@@ -2021,14 +2141,14 @@ function attendBody() {
   const err = S.repErr ? `<div class="aerr">${esc(S.repErr)}</div>` : '';
   const rows = attendRows().map(r => ({ ...r, st: r.n ? 'help' : repState(r.rec, S.company.sites[r.sid], r.key) }));
   if (!rows.length) return err + '<div class="panel"><div class="empty">この日に配置されている隊員はいません</div></div>';
-  const cnt = k => rows.filter(r => r.st === k).length;
+  const cnt = k => rows.filter(r => r.st === k).length, kOn = optOn('kreport');
   const time = (r, f) => r.rec?.[f + 'At'] ? `<b>${hmOn(r.rec[f + 'At'], r.key)}</b>${r.rec[f + 'By'] === 'office' ? '<small>事務所</small>' : ''}` : '<span class="z">―</span>';
   return err + `<div class="chips">${Object.entries(REP_ST).map(([k, l]) => `<span class="chip s-${k}${cnt(k) ? '' : ' zero'}">${l} <b>${cnt(k)}</b></span>`).join('')}</div>
-    <div class="gridwrap"><table class="att"><thead><tr><th>区分</th><th>現場</th><th>隊員</th><th>予定</th><th>出勤</th><th>退勤</th><th>状態</th><th></th></tr></thead><tbody>${rows.map(r => {
-      const s = S.company.sites[r.sid];
-      if (r.n) return `<tr class="s-help"><td>${shiftTag(shiftOf(r.key))}</td><td>${esc(siteLabel(r.sid))}</td><td><b>${esc(r.p.name)}</b> ${r.n}名</td><td class="nw">${timeText(s, shiftOf(r.key))}</td><td colspan="4" class="hint">協力会社（報告なし）</td></tr>`;
+    <div class="gridwrap"><table class="att"><thead><tr><th>区分</th><th>現場</th><th>隊員</th><th>予定</th><th>出勤</th><th>退勤</th><th>状態</th>${kOn ? '<th>警備報告書</th>' : ''}<th></th></tr></thead><tbody>${rows.map(r => {
+      const s = S.company.sites[r.sid], kr = kOn && !r.n ? S.krep.map[repId(r.key, r.p.id)] : null;
+      if (r.n) return `<tr class="s-help"><td>${shiftTag(shiftOf(r.key))}</td><td>${esc(siteLabel(r.sid))}</td><td><b>${esc(r.p.name)}</b> ${r.n}名</td><td class="nw">${timeText(s, shiftOf(r.key))}</td><td colspan="${kOn ? 5 : 4}" class="hint">協力会社（報告なし）</td></tr>`;
       return `<tr class="s-${r.st}"><td>${shiftTag(shiftOf(r.key))}</td><td>${esc(siteLabel(r.sid))}${!r.planned ? '<small class="warn">今は配置されていません</small>' : r.rec && r.rec.site !== r.sid && S.company.sites[r.rec.site] ? `<small class="warn">報告は「${esc(siteLabel(r.rec.site))}」</small>` : ''}</td><td><b>${esc(r.p.name)}</b></td>
-        <td class="nw">${timeText(s, shiftOf(r.key))}</td><td class="nw">${time(r, 'in')}</td><td class="nw">${time(r, 'out')}</td><td class="nw"><i class="dot s-${r.st}"></i>${REP_ST[r.st]}</td>
+        <td class="nw">${timeText(s, shiftOf(r.key))}</td><td class="nw">${time(r, 'in')}</td><td class="nw">${time(r, 'out')}</td><td class="nw"><i class="dot s-${r.st}"></i>${REP_ST[r.st]}</td>${kOn ? `<td class="nw">${kr ? `<button class="mini" data-act="krepView" data-id="${esc(kr.id)}">見る</button>${kr.trouble ? '<small class="warn">事故・異常あり</small>' : ''}` : S.krep.err ? '<span class="z">読めません</span>' : '<span class="z">―</span>'}</td>` : ''}
         <td class="nw"><button class="mini" data-act="repEdit" data-pid="${esc(r.p.id)}" data-date="${r.key}" data-site="${esc(r.sid)}">時刻を直す</button></td></tr>`;
     }).join('')}</tbody></table></div>
     <p class="hint">隊員が自分のスマホで押すと、ここに時刻が出ます。予定の開始時刻を過ぎても報告が無いと「出勤 未報告」、予定の終了時刻を1時間過ぎても報告が無いと「退勤 未報告」になります。電話などで確かめたときは「時刻を直す」から入れてください。</p>`;
@@ -2693,7 +2813,9 @@ function magnet(p, key, faded, sid) {
   }
   // 出勤・退勤の印は、昨日と今日の勤務だけに付ける
   const st = sid && isWorkSite(sid) && !isVehicle(p) && S.repLoaded && !S.repErr && k <= todayStr() && k >= yesterdayStr() ? repState(repOf(key, p.id), S.company.sites[sid], key) : '';
-  return `<span class="mg${mc.cls}${faded ? ' faded' : ''}"${mc.style} data-act="mg" data-pid="${esc(p.id)}" data-date="${key}" role="button" tabindex="0" title="${esc(p.name)}${st ? `（${REP_ST[st]}）` : ''}">${st && st !== 'wait' ? `<i class="dot s-${st}"></i>` : ''}${esc(p.name)}</span>`;
+  // シフトの希望の印：休み希望はどこでも、出られる日は「未配置」の行だけに付ける
+  const w = isVehicle(p) ? '' : wishOf(p.id, k), wm = w && (w === 'X' || !sid) ? `<i class="wm w${w}">${WISH[w][0]}</i>` : '';
+  return `<span class="mg${mc.cls}${faded ? ' faded' : ''}"${mc.style} data-act="mg" data-pid="${esc(p.id)}" data-date="${key}" role="button" tabindex="0" title="${esc(p.name)}${st ? `（${REP_ST[st]}）` : ''}${w ? `（希望：${WISH[w][1]}）` : ''}">${st && st !== 'wait' ? `<i class="dot s-${st}"></i>` : ''}${wm}${esc(p.name)}</span>`;
 }
 function boardTable() {
   if (!S.company || !S.weekLoaded) return loadingHtml();
@@ -3025,7 +3147,7 @@ function dropMagnet(pid, key, site, order, from, fromKey) {
   }
   const out = {}, put = (id, k, v) => { const o = out[id] ||= {}; o[k] = { ...o[k], ...v }; };
   // 別のマスへ動かしたら、前の現場で並べた順は消す（並び順を書くときは下で上書き）
-  if (moving) put(pid, key, cur.rank != null ? { site, rank: null } : { site });
+  if (moving) { wishWarn(pid, key, site); put(pid, key, cur.rank != null ? { site, rank: null } : { site }); }
   if (cross) {
     put(pid, fromKey, src.rank != null ? { site: '', rank: null } : { site: '' });
     if (src.note && !cur.note) { put(pid, key, { note: src.note }); put(pid, fromKey, { note: '' }); }   // メモも一緒に動かす
@@ -3175,7 +3297,13 @@ function cellHist(pid, key, patch) {
   const note = !('note' in patch) ? '' : patch.note ? `メモを「${short(patch.note)}」にした` : 'メモを消した';
   return `${where} ${site && note ? `${site}、${note}` : site || 'の' + note}`;
 }
+// 希望と合わない所へ入れたときに知らせる（止めはしない）
+function wishWarn(pid, key, site) {
+  const w = site && isWorkSite(site) ? wishOf(pid, dateOf(key)) : '';
+  if (w === 'X' || (w && w !== 'A' && w !== shiftOf(key))) toast(`${personLabel(pid)} さんは、${dayLabel(key)} のシフトの希望が「${WISH[w][1]}」です`, true);
+}
 function setCell(pid, date, patch) {
+  if ('site' in patch) wishWarn(pid, date, patch.site);
   const cur = cellOf(pid, date) || {};
   // 現場を変えたら、前の現場のマスで並べた順（rank）は消す（新しい現場では後ろに付く）
   const w = 'site' in patch && patch.site !== (cur.site || '') && cur.rank != null ? { ...patch, rank: null } : patch;
@@ -3732,6 +3860,10 @@ function settingsBody() {
     <div class="urlrow"><input readonly value="${esc(viewerUrl())}" aria-label="隊員用URL"><button class="btn" data-act="copyUrl">コピー</button>${lineBtn(LINE_TEXT.viewer, viewerUrl())}<button class="btn" data-act="openView">開く ↗</button></div>
     <div id="qr" class="qr"></div>
     <p class="hint">${S.mode === 'cloud' ? '「隊員の登録」にメールが入っている人だけが見られます。あなたが開くと、名前を選んで見るだけの確認用の画面になります。' : 'お試しモードでは、このパソコンのこのブラウザでしか開けません。ログインの画面も出ません（名前を選んで試せます）。'}</p>
+    <h3>隊員の機能</h3>
+    <label class="optrow"><input type="checkbox" data-opt="wish"${optOn('wish') ? ' checked' : ''}><span><b>シフト申請</b>　隊員が自分の画面から、出られる日と休みたい日を出します。ホワイトボードと表に印が出ます。</span></label>
+    <label class="optrow"><input type="checkbox" data-opt="kreport"${optOn('kreport') ? ' checked' : ''}><span><b>警備報告書</b>　隊員が退勤のときにスマホで書きます。現場の責任者のサインももらえます。「出勤・退勤」で見て、PDF にできます。</span></label>
+    ${S.mode === 'cloud' ? '<p class="hint">初めてオンにする前に、Firebase のルールの追加が要ります。追加の前にオンにすると、隊員の画面に「まだ使えません」と出ます。</p>' : ''}
     ${editorsSection()}
     ${S.mode === 'demo'
       ? `<h3>お試しモード</h3><p>データはこの端末のブラウザだけに保存されています。複数の端末で同じ配置表を共有するには、クラウド（Firebase）の設定が必要です。</p><button class="btn danger" data-act="demoReset">お試しデータを最初の状態に戻す</button>`
@@ -3811,7 +3943,7 @@ function renderViewer() {
       <button data-act="week" data-d="7">次の週 ▶</button>
     </div>
     <div class="vrange">${md(days[0])}（${DOW[days[0].getDay()]}）〜 ${md(days[6])}（${DOW[days[6].getDay()]}）</div>
-    ${S.weekLoaded ? meView(days) : loadingHtml()}`}
+    ${S.weekLoaded ? meView(days) : loadingHtml()}${optOn('wish') ? wishCard() : ''}`}
     ${S.mode === 'demo' ? '<p class="vdemo">お試しモード（この端末だけに保存）</p>' : ''}
     <footer class="vfoot">${S.preview ? '<button class="link" data-act="adminLogin">事務所の画面へ</button>' : S.member ? `${esc(S.user?.email || '')} でログイン中<br><button class="link" data-act="logout">ログアウト</button>` : ''}</footer>`);
 }
@@ -3844,8 +3976,142 @@ function dutyCards() {
       : !rec.outAt ? `<button class="dbtn out" data-act="repOut" ${attr}${rec.pending ? ' disabled' : ''}>退勤を報告する</button>` : '<p class="dend">報告が終わりました。お疲れさまでした。</p>';
     return `<div class="duty ${rec?.outAt ? 'done' : rec?.inAt ? 'on' : ''}"><div class="dh">${shiftTag(shiftOf(key))}<span>${dayLabel(key)}　${timeText(s, shiftOf(key))}</span></div>
       ${s ? `<div class="vs">${furi(s)}</div>` : ''}${siteAddr(sid) ? addrLink(siteAddr(sid), 'vaddr') : ''}${note ? `<div class="vnote">${esc(note)}</div>` : ''}
-      ${rec?.inAt ? `<div class="dt"><span>出勤 <b>${hmOn(rec.inAt, key)}</b></span>${rec.outAt ? `<span>退勤 <b>${hmOn(rec.outAt, key)}</b></span>` : ''}</div>` : ''}${wait}${btn}</div>`;
+      ${rec?.inAt ? `<div class="dt"><span>出勤 <b>${hmOn(rec.inAt, key)}</b></span>${rec.outAt ? `<span>退勤 <b>${hmOn(rec.outAt, key)}</b></span>` : ''}</div>` : ''}${wait}${btn}${krepBtn(key, rec, attr)}</div>`;
   }).join('');
+}
+/* ---- 警備報告書（隊員が退勤のときに書く。現場の責任者のサインももらえる） ---- */
+function krepBtn(key, rec, attr) {
+  if (!optOn('kreport') || !rec?.inAt || S.preview || !S.krep.loaded) return '';
+  if (S.krep.err) return '<p class="dwait">警備報告書は、まだ使えません（事務所の設定が終わっていません）。</p>';
+  const k = S.krep.map[repId(key, S.me)];
+  return `<button class="dbtn2" data-act="krepEdit" ${attr}>${k ? '警備報告書を直す（提出済み）' : '警備報告書を書く'}</button>`;
+}
+function editKrep(key, sid) {
+  const me = S.me, s = S.company?.sites?.[sid], cur = S.krep.map[repId(key, me)]; if (!me || !s) return;
+  const [pa, pb] = siteTime(s, shiftOf(key));
+  let signed = !!cur?.sign;
+  const f = formModal(`<h3>警備報告書</h3><p class="mbreak">${esc(s.name)}　${slotLabel(key)}</p>
+    <div class="mrow2"><label class="mrow">開始<input type="time" name="from" required value="${isHm(cur?.from) ? cur.from : pa}"></label><label class="mrow">終了<input type="time" name="to" required value="${isHm(cur?.to) ? cur.to : pb}"></label><label class="mrow">休憩（分）<input type="number" name="rest" min="0" max="600" step="1" inputmode="numeric" value="${cur?.rest ?? 60}"></label></div>
+    <label class="mrow">業務の内容<input name="work" maxlength="60" value="${esc(cur?.work ?? '交通誘導警備')}" autocomplete="off"></label>
+    <div class="mrow">事故・異常<div class="acks"><label><input type="radio" name="tr" value=""${cur?.trouble ? '' : ' checked'}>なし</label><label><input type="radio" name="tr" value="1"${cur?.trouble ? ' checked' : ''}>あり</label></div></div>
+    <label class="mrow">報告すること（事故・異常が「あり」のときは、いつ・どこで・何があったか）<textarea name="text" rows="3" maxlength="600">${esc(cur?.text || '')}</textarea></label>
+    <label class="mrow">確認した人（現場の責任者）の名前<input name="signer" maxlength="40" value="${esc(cur?.signer || '')}" autocomplete="off"></label>
+    <div class="mrow">確認のサイン（現場の責任者に、指で書いてもらいます。なくても出せます）<canvas class="sigpad" width="600" height="220"></canvas><span><button type="button" class="mini" data-k="clr">サインを消す</button></span></div>`, f => {
+    const el = f.elements, rest = Number(el.rest.value || 0), trouble = el.tr.value === '1', text = el.text.value.trim();
+    if (!isHm(el.from.value) || !isHm(el.to.value)) { toast('開始と終了の時刻を入れてください', true); return false; }
+    if (!Number.isInteger(rest) || rest < 0 || rest > 600) { toast('休憩は 0〜600 の数字（分）で入れてください', true); return false; }
+    if (trouble && !text) { toast('事故・異常が「あり」のときは、内容を書いてください', true); return false; }
+    store.setKrep(key, me, { site: sid, from: el.from.value, to: el.to.value, rest, work: el.work.value.trim(), trouble, text, signer: el.signer.value.trim(), sign: signed ? cv.toDataURL('image/png') : '' })
+      .then(ok => { if (ok) toast('警備報告書を出しました'); });
+  }, '報告書を出す');
+  // サインの欄：指やマウスでなぞった所に線を引く
+  const cv = f.querySelector('.sigpad'), g = cv.getContext('2d');
+  g.lineWidth = 4; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#111';
+  if (cur?.sign) { const im = new Image(); im.onload = () => g.drawImage(im, 0, 0, cv.width, cv.height); im.src = cur.sign; }
+  const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  let on = false;
+  cv.addEventListener('pointerdown', e => { e.preventDefault(); on = true; signed = true; cv.setPointerCapture?.(e.pointerId); g.beginPath(); g.moveTo(...pos(e)); g.lineTo(...pos(e)); g.stroke(); });
+  cv.addEventListener('pointermove', e => { if (!on) return; g.lineTo(...pos(e)); g.stroke(); });
+  for (const ev of ['pointerup', 'pointercancel']) cv.addEventListener(ev, () => { on = false; });
+  f.addEventListener('click', e => { if (e.target.closest('[data-k=clr]')) { g.clearRect(0, 0, cv.width, cv.height); signed = false; } });
+}
+// 事務所：出された報告書を見る。押すと PDF（印刷の画面）
+const krepWho = k => `${jpDate(k.date)}（${DOW[pd(k.date).getDay()]}）${SH[k.shift] || ''}`;
+function viewKrep(id) {
+  const k = S.krep.map[id]; if (!k) return;
+  formModal(`<h3>警備報告書</h3><div class="kview"><b>${esc(siteLabel(k.site))}</b>
+${krepWho(k)}　${esc(personLabel(k.pid))}
+勤務 ${esc(k.from)}〜${esc(k.to)}（休憩 ${+k.rest || 0}分）　${esc(k.work || '')}
+事故・異常：${k.trouble ? '<b class="neg">あり</b>' : 'なし'}
+${k.text ? esc(k.text) + '\n' : ''}確認した人：${esc(k.signer || '―')}${k.sign ? `<img src="${esc(k.sign)}" alt="確認のサイン">` : '\n（サインなし）'}</div>
+    <p class="hint">${k.at ? `${ymd(ds(new Date(k.at)))} ${hm(k.at)} に出されました。` : ''}押すと印刷の画面が開きます。「PDF に保存」を選ぶと PDF になります。</p>`, () => { setTimeout(() => printPortrait(krepHtml(k), `警備報告書_${k.date}_${personLabel(k.pid)}`), 50); }, 'PDFにする');
+}
+function printKrepDay() {
+  if (!S.krep.loaded) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
+  const order = Object.fromEntries(sortedSites(true).map((s, i) => [s.id, i]));
+  const list = Object.values(S.krep.map).sort((a, b) => (a.shift < b.shift ? -1 : a.shift > b.shift ? 1 : (order[a.site] ?? 1e9) - (order[b.site] ?? 1e9)));
+  if (!list.length) { toast('この日に出された警備報告書はありません'); return; }
+  printPortrait(list.map(krepHtml).join(''), `警備報告書_${S.attDay}`);
+}
+// 報告書の紙面（仮の様式。請求書と同じ枠を使う）
+function krepHtml(k) {
+  const v = issuerOf(), s = S.company.sites[k.site], client = clientOf(k.site).trim();
+  return `<section class="inv krep">
+    <div class="invMeta">${jpDate(k.date)}</div>
+    <h1 class="invT">警備報告書</h1>
+    <div class="invHead">
+      <div class="invTo"><div class="invName">${client ? esc(client) : '　　　　　　　　　　'}　御中</div><div>下記のとおり警備業務を実施しましたので、ご報告いたします。</div></div>
+      <div class="invFrom"><b>${esc(v.name)}</b>
+${esc(issuerText({ ...v, name: '', regNo: '' }))}</div>
+    </div>
+    <table class="invTab"><tbody>
+      <tr><th>現場名</th><td colspan="3">${esc(siteLabel(k.site))}</td></tr>
+      <tr><th>所在地</th><td colspan="3">${esc(s?.address || '')}</td></tr>
+      <tr><th>実施日</th><td>${krepWho(k)}</td><th>警備員</th><td>${esc(personLabel(k.pid))}</td></tr>
+      <tr><th>勤務時間</th><td>${esc(k.from)}〜${esc(k.to)}</td><th>休憩</th><td>${+k.rest || 0}分</td></tr>
+      <tr><th>業務の内容</th><td colspan="3">${esc(k.work || '')}</td></tr>
+      <tr><th>事故・異常</th><td colspan="3">${k.trouble ? 'あり' : 'なし'}</td></tr>
+      <tr class="tall"><th>報告事項</th><td colspan="3">${esc(k.text || (k.trouble ? '' : '特になし'))}</td></tr>
+      <tr class="sig"><th>ご確認</th><td colspan="3">${esc(k.signer || '')}${k.signer ? '　様' : ''}${k.sign ? `<img src="${esc(k.sign)}" alt="">` : ''}</td></tr>
+    </tbody></table>
+  </section>`;
+}
+
+/* ---- シフトの希望（隊員が出す） ---- */
+function wishCard() {
+  const st = S.wish, title = '<div class="vwh">📝 シフトの希望</div>';
+  if (!st.loaded) return `<div class="vmon">${title}<p class="vmnote">読み込み中…</p></div>`;
+  if (st.err) return `<div class="vmon">${title}<p class="vmnote">まだ使えません（事務所の設定が終わっていません）。</p></div>`;
+  return `<div class="vmon">${title}${wishMonths().map(m => {
+    const w = st.map[wishId(m, S.me)], vals = Object.values(w?.days || {}), ok = vals.filter(v => v && v !== 'X').length, off = vals.filter(v => v === 'X').length;
+    return `<div class="wrow"><b>${+m.slice(5)}月</b><span>${w ? `出られる ${ok}日・休み希望 ${off}日` : 'まだ出していません'}</span><button class="vbtn" data-act="wishEdit" data-m="${m}">${w ? '直す' : '出す'}</button></div>`;
+  }).join('')}<p class="vmnote">出られる日と休みたい日を、事務所に伝えます。配置は事務所が決めます。</p></div>`;
+}
+function editWish(mk) {
+  if (S.preview) { toast('確認用の画面では出せません。本人がログインしたときに出せます'); return; }
+  const me = S.me, cur = S.wish.map[wishId(mk, me)], days = { ...(cur?.days || {}) }, first = pd(mk + '-01'), today = todayStr(), ORDER = ['', 'A', 'D', 'N', 'X'];
+  if (!me) return;
+  const cell = d => { const k = ds(d), v = WISH[days[k]] ? days[k] : ''; return `<button type="button" class="wd ${dayCls(d)} w${v}" data-d="${k}"${k < today ? ' disabled' : ''} aria-label="${md(d)} ${v ? WISH[v][1] : '未入力'}"><span>${d.getDate()}</span><b>${v ? WISH[v][0] : ''}</b></button>`; };
+  const grid = () => DOW.map((w, i) => `<i class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</i>`).join('') + '<span></span>'.repeat(first.getDay()) + monthDays(first).map(cell).join('');
+  const f = formModal(`<h3>${monthLabel(mk)}のシフトの希望</h3>
+    <p class="hint" style="margin:0 0 8px">日にちを押すたびに変わります。<br>空 → <b>○</b> 出られる → <b>日</b> 日勤だけ → <b>夜</b> 夜勤だけ → <b>休</b> 休み希望</p>
+    <div class="bar"><button type="button" class="mini" data-all="A">平日をぜんぶ ○ にする</button><button type="button" class="mini" data-all="">ぜんぶ消す</button></div>
+    <div class="wcal">${grid()}</div>
+    <label class="mrow" style="margin-top:12px">事務所への連絡（なくても可）<textarea name="note" rows="2" maxlength="200">${esc(cur?.note || '')}</textarea></label>`, f => {
+    const out = Object.fromEntries(Object.entries(days).filter(([k, v]) => WISH[v] && k.startsWith(mk)));
+    store.setWish(me, mk, out, f.elements.note.value.trim()).then(ok => { if (ok) toast('シフトの希望を出しました'); });
+  }, '希望を出す');
+  f.addEventListener('click', e => {
+    const b = e.target.closest('[data-d]'), a = e.target.closest('[data-all]');
+    if (b) { const k = b.dataset.d, v = ORDER[(ORDER.indexOf(days[k] || '') + 1) % ORDER.length]; if (v) days[k] = v; else delete days[k]; }
+    else if (a) for (const d of monthDays(first)) { const k = ds(d); if (k < today) continue; if (!a.dataset.all) delete days[k]; else if (!isRestDay(d)) days[k] = 'A'; }
+    else return;
+    f.querySelector('.wcal').innerHTML = grid();
+  });
+}
+// 事務所：その月に出された希望の一覧
+function openWishes() {
+  let first = firstOfMonth(addDays(S.weekStart, 3));
+  const f = formModal(`<h3>シフト希望</h3><div class="bar"><div class="seg"><button type="button" data-m="-1">◀ 前月</button><button type="button" data-m="1">次月 ▶</button></div><b data-ml></b></div>
+    <div data-body class="gridwrap"></div>
+    <p class="hint">○＝出られる　日＝日勤だけ　夜＝夜勤だけ　休＝休み希望。隊員が自分の画面の「シフトの希望」から出します。ホワイトボードと表にも、同じ印が出ます。</p>`, () => {}, '閉じる');
+  f.classList.add('planBox');
+  f.querySelector('[data-k=no]').hidden = true;
+  const load = async () => {
+    const mk = monthKey(first), body = f.querySelector('[data-body]');
+    f.querySelector('[data-ml]').textContent = monthLabel(mk);
+    body.innerHTML = '<div class="empty">読み込み中…</div>';
+    let list;
+    try { list = await store.getWishes([mk]); }
+    catch (e) { if (mk === monthKey(first)) body.innerHTML = `<div class="empty">読めませんでした：${esc(errMsg(e))}</div>`; return; }
+    if (mk !== monthKey(first)) return;
+    const by = Object.fromEntries(list.map(w => [w.pid, w])), days = monthDays(first), people = sortedPeople(false).filter(canLogin);
+    if (!people.length) { body.innerHTML = '<div class="empty">隊員がまだ登録されていません</div>'; return; }
+    body.innerHTML = `<table class="sum wishT"><thead><tr><th class="nm">隊員</th>${days.map(d => `<th class="${dayCls(d)}">${d.getDate()}<br>${DOW[d.getDay()]}</th>`).join('')}<th class="wide">連絡</th></tr></thead>
+      <tbody>${people.map(p => { const w = by[p.id]; return `<tr><th class="nm">${esc(p.name)}${w ? '' : '<small>（未提出）</small>'}</th>${days.map(d => { const v = w?.days?.[ds(d)]; return WISH[v] ? `<td class="w${v}">${WISH[v][0]}</td>` : '<td></td>'; }).join('')}<td class="tx">${esc(w?.note || '')}</td></tr>`; }).join('')}</tbody></table>`;
+  };
+  f.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { first = addMonths(first, +b.dataset.m); load(); } });
+  load();
 }
 let reporting = false;
 async function sendReport(kind, key, sid) {
@@ -4042,6 +4308,11 @@ app.addEventListener('click', e => {
     case 'invoices': if (S.role === 'edit') openInvoices(); break;
     case 'attDay': S.attDay = +d.d ? ds(addDays(pd(S.attDay), +d.d)) : todayStr(); renderMain(); break;
     case 'repEdit': if (S.role === 'edit') editReport(d.pid, d.date, d.site); break;
+    case 'wishes': if (S.role === 'edit') openWishes(); break;
+    case 'krepView': if (S.role === 'edit') viewKrep(d.id); break;
+    case 'krepAll': if (S.role === 'edit') printKrepDay(); break;
+    case 'wishEdit': if (S.role === 'view') editWish(d.m); break;
+    case 'krepEdit': if (S.role === 'view') editKrep(d.date, d.site); break;
     case 'need': if (S.role === 'edit') editNeed(d.site, d.date); break;
     case 'siteNew': editSite(''); break;
     case 'sortOpen': openSort(d.coll); break;
@@ -4092,6 +4363,7 @@ app.addEventListener('change', e => {
   if (d.act === 'pickMe') { S.me = t.value; lsSet('lss_me_' + S.cid, S.me); render(); return; }
   if (d.coll && d.f) { saveField(t); return; }
   if (d.mail) { saveMail(t); return; }
+  if (d.opt) { store.patch({ opt: { [d.opt]: t.checked } }, `隊員の機能「${d.opt === 'wish' ? 'シフト申請' : '警備報告書'}」を${t.checked ? 'オン' : 'オフ'}にした`).then(ok => { if (!ok) t.checked = !t.checked; }); return; }
   if (d.act === 'showPw') { t.form.querySelector('[name=pw]').type = t.checked ? 'text' : 'password'; return; }
   if (t.id === 'coNameIn') {
     const v = t.value.trim();
