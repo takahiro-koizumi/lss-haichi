@@ -300,8 +300,13 @@ table.ptab{width:100%;border-collapse:collapse;margin:0 0 6px}
 .vbtn{flex:none;border:1px solid var(--dark);background:#fff;color:var(--dark);border-radius:8px;padding:8px 14px;font-weight:700;font-size:14px}
 .dbtn2{display:block;width:100%;min-height:46px;margin-top:10px;border:2px solid var(--dark);border-radius:10px;font-size:16px;font-weight:700;color:var(--dark);background:#fff}
 .sigpad{display:block;width:100%;height:auto;aspect-ratio:600/220;border:1px dashed var(--line2);border-radius:8px;background:#fff;touch-action:none}
-.sum.wishT th,.sum.wishT td{padding:4px 5px;text-align:center}
-.sum.wishT thead th{min-width:28px}
+.sum.wishT th,.sum.wishT td{padding:4px 2px;text-align:center}
+.sum.wishT thead th{min-width:23px}
+.sum.wishT th.nm{min-width:96px;padding:4px 6px;text-align:left}
+.sum.wishT thead th.wide{min-width:160px}
+.sum.wishT td.tx{padding:4px 6px;text-align:left}
+.modalBox.planBox.wishBox{max-width:1320px}
+.wishBox .gridwrap{max-height:calc(100vh - 250px);min-height:120px}
 .sum.wishT th.sun{color:var(--sunink)}.sum.wishT th.sat{color:var(--satink)}
 .sum.wishT td.wA{background:#e9f8ee}.sum.wishT td.wD{background:#fff6da}.sum.wishT td.wN{background:#e8ecfb}.sum.wishT td.wX{background:#fde3e5;color:#b4233c;font-weight:700}
 .optrow{display:flex;gap:8px;align-items:flex-start;margin:8px 0;cursor:pointer}
@@ -4368,7 +4373,7 @@ function openWishes() {
   const f = formModal(`<h3>シフト希望</h3><div class="bar"><div class="seg"><button type="button" data-m="-1">◀ 前月</button><button type="button" data-m="1">次月 ▶</button></div><b data-ml></b></div>
     <div data-body class="gridwrap"></div>
     <p class="hint">○＝出られる　日＝日勤だけ　夜＝夜勤だけ　休＝休み希望。隊員が自分の画面の「シフトの希望」から出します。ホワイトボードと表にも、同じ印が出ます。</p>`, () => {}, '閉じる');
-  f.classList.add('planBox');
+  f.classList.add('planBox', 'wishBox');
   f.querySelector('[data-k=no]').hidden = true;
   const load = async () => {
     const mk = monthKey(first), body = f.querySelector('[data-body]');
