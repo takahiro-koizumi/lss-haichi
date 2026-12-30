@@ -273,6 +273,10 @@ table.ptab{width:100%;border-collapse:collapse;margin:0 0 6px}
 .bizc .ax{stroke:#bdbdbd;stroke-width:1}
 .bizc .bar:hover{opacity:.75}
 .inv .invAddr{font-size:9.5pt;margin-bottom:1mm}
+.inv .invTab tr.sec td{background:#e8e8e8;font-weight:600;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.inv .invTab tr.tot td{font-weight:700}
+.inv .invTab small{font-size:8.5pt}
+.inv .slipNote{margin:6mm 0 0;font-size:9pt}
 /* シフトの希望・警備報告書 */
 .wm{display:inline-block;flex:none;font-style:normal;font-size:10px;line-height:1;padding:2px 3px;border-radius:3px;margin-right:4px;background:#fff;color:#1b6b3a;font-weight:700}
 .wm.wX{background:#ffe1e5;color:#b4233c}
@@ -1045,6 +1049,7 @@ function seedDemo() {
     reports[id] = { id, date: dateOf(key), shift: shiftOf(key), pid, site: c.site, inAt: st - (5 + n) * 60000, inBy: 'self', ...(now > en + 600000 ? { outAt: en + n * 60000, outBy: 'self' } : {}) };
   }
   const priv = { people: { p_demo0: { email: 'sato@example.com' }, p_demo1: { email: 'suzuki@example.com' } }, sites: { s_demo2: { client: 'お試し建設株式会社', cid: 'c_demo1', priceD: 19000, priceN: 23000 }, s_demo3: { client: 'お試し工務店', priceD: 18000 }, s_demo4: { client: 'お試し水道株式会社', cid: 'c_demo2', priceN: 22000 }, s_demo5: { client: 'お試し市 観光課', priceD: 17000 } },
+    payroll: { [monthKey(new Date())]: { p_demo0: { allow: 5000, allowNote: '隊長手当', tax: 6200, ins: 0, other: 0, otherNote: '' } } },
     clients: { c_demo1: { name: 'お試し建設株式会社', kana: 'おためしけんせつ', zip: '220-0000', addr: '神奈川県〇〇市〇〇7-8-9', tel: '045-000-0000', person: '工事部 山田', note: '月末締め・翌月末払い', gone: false }, c_demo2: { name: 'お試し水道株式会社', kana: 'おためしすいどう', zip: '', addr: '', tel: '', person: '', note: '', gone: false } } };
   Object.entries(people).forEach(([id, p]) => { if (p.kind !== 'vehicle') priv.people[id] = { ...priv.people[id], ...(p.kind === 'help' ? { payD: 15000, payN: 18000 } : p.kind === 'staff' ? { payD: 12000, payN: 14500 } : { payD: 10500, payN: 13000 }) }; });
   // シフトの希望の見本（来週の分）
@@ -1789,8 +1794,9 @@ function tableBar() {
 const viewSeg = () => `<div class="seg dark">${[['board', 'ホワイトボード'], ['table', '表'], ['month', '月の集計']].map(([k, l]) => `<button data-act="view" data-v="${k}" class="${S.view === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 function monthBar() {
   return `<div class="bar"><div class="seg"><button data-act="month" data-d="-1">◀ 前月</button><button data-act="month" data-d="0">今月</button><button data-act="month" data-d="1">次月 ▶</button></div><div class="wk">${monthLabel(monthKey(S.month))}</div>${viewSeg()}
-    <div class="seg">${[['people', '隊員別'], ['site', '現場別'], ['money', '売上・粗利'], ['biz', '経営']].map(([k, l]) => `<button data-act="sumBy" data-v="${k}" class="${S.sumBy === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg">${[['people', '隊員別'], ['site', '現場別'], ['money', '売上・粗利'], ['pay', '給与'], ['biz', '経営']].map(([k, l]) => `<button data-act="sumBy" data-v="${k}" class="${S.sumBy === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${S.sumBy === 'biz' ? `<div class="seg">${[6, 12].map(n => `<button data-act="bizSpan" data-v="${n}" class="${S.biz.span === n ? 'on' : ''}">${n}か月</button>`).join('')}</div>` : ''}
+    ${S.sumBy === 'pay' ? '<button class="btn" data-act="prices">日当を入れる</button><button class="btn" data-act="payslips">給与明細を作る</button>' : ''}
     ${S.sumBy === 'money' ? '<button class="btn" data-act="prices">単価を入れる</button><button class="btn" data-act="invoices">請求書を作る</button>' : ''}<span class="sp"></span><button class="btn primary" data-act="csv">CSVで出す</button><button class="btn" data-act="print">印刷</button></div>`;
 }
 // 選べる現場。日勤の欄には日勤のある現場と休み・研修など、夜勤の欄には夜勤のある現場だけを出す
@@ -1945,6 +1951,7 @@ function monthSummary(print) {
   const n = v => v ? v : '<span class="z">0</span>';
   const work = sumSites(t, false), off = sumSites(t, true);
   if (S.sumBy === 'money') return moneySummary(t, print);
+  if (S.sumBy === 'pay') return paySummary(t, print);
   if (S.sumBy === 'site') {
     if (!work.length) return '<div class="empty">この月に配置のある現場はありません</div>';
     const who = s => sortedPeople(true).filter(p => t.bySite[s.id].who[p.id])
@@ -2084,6 +2091,104 @@ function bizSummary(print) {
     <tbody>${cls.map(g => `<tr><th class="nm">${esc(g.name)}</th><td>${num(g.n)}</td><td class="work">${money(g.sales)}</td><td>${pct(g.sales, all.sales)}</td><td class="work">${money(grossOf(g))}</td><td>${rateOf(g)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">この期間に配置のある現場はありません</div>';
   return `${head}${bizChart(rows)}<h3 class="sumH">月ごとの推移</h3>${monthT}<h3 class="sumH">取引先ごと（${S.biz.span}か月の合計）</h3>${clientT}
     <p class="hint">見ている月までの ${S.biz.span}か月です。金額は税抜で、どの月も今の単価で計算しています。開いたときのデータなので、ほかの人が配置を変えた後は、月を動かすか画面を開き直すと新しくなります。</p>`;
+}
+/* ---- 給与（社員・アルバイト。月ごと。協力会社は「売上・粗利」の支払に出る） ----
+   基本給＝日当×回数（配置表の予定から数える）、交通費＝1勤務あたりの額×回数、手当と控除は月ごとに手で入れる。
+   所得税・社会保険料は計算しない（入れた数字をそのまま引く）。
+   priv.people[隊員ID].trans＝交通費（1勤務あたり）、priv.payroll[月][隊員ID] = {allow, allowNote, tax, ins, other, otherNote} */
+const payIn = pid => { const v = S.priv.payroll?.[monthKey(S.month)]?.[pid]; return isObj(v) ? v : {}; };
+const transOf = pid => yenNum(S.priv.people?.[pid]?.trans);
+function payRows(t) {
+  const m = moneyTally(t), days = {};
+  for (const r of t.rows) if (isWorkSite(r.site)) (days[r.pid] ||= new Set()).add(dateOf(r.key));
+  return sortedPeople(true).filter(p => !isVehicle(p) && !isHelp(p)).map(p => {
+    const x = m.person[p.id] || { D: 0, N: 0, cost: 0 }, v = payIn(p.id);
+    const r = { p, D: x.D, N: x.N, days: days[p.id]?.size || 0, base: x.cost, trans: (x.D + x.N) * transOf(p.id), allow: yenNum(v.allow), allowNote: String(v.allowNote || ''), tax: yenNum(v.tax), ins: yenNum(v.ins), other: yenNum(v.other), otherNote: String(v.otherNote || '') };
+    r.gross = r.base + r.trans + r.allow; r.ded = r.tax + r.ins + r.other; r.net = r.gross - r.ded;
+    r.lack = ['D', 'N'].some(sh => x[sh] && !payOf(p.id, sh));
+    return r;
+  }).filter(r => r.D + r.N || r.gross || r.ded);
+}
+function paySummary(t, print) {
+  if (!S.privLoaded) return print ? '<div class="empty">読み込み中です</div>' : loadingHtml();
+  const rows = payRows(t), sum = k => total(rows, r => r[k]);
+  if (!rows.length) return '<div class="empty">この月に勤務のある社員・アルバイトはいません</div>';
+  const money = v => v ? `<span class="${v < 0 ? 'neg' : ''}">${yen(v)}</span>` : '<span class="z">¥0</span>', n = v => v ? v : '<span class="z">0</span>';
+  const kpi = (label, val, sub = '', cls = '') => `<div class="kpi ${cls}"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
+  const lack = rows.filter(r => r.lack);
+  const head = `<div class="kpis">${kpi('総支給額', yen(sum('gross')), `${rows.length}人`)}${kpi('うち交通費・手当', yen(sum('trans') + sum('allow')))}${kpi('控除', yen(sum('ded')), `所得税 ${yen(sum('tax'))}・社会保険料 ${yen(sum('ins'))}`)}${kpi('差引支給額', yen(sum('net')), '', 'main')}</div>
+    ${lack.length ? `<p class="warnline">日当が入っていない人は、基本給を 0円で計算しています。${lack.map(r => `「${esc(r.p.name)}」`).join('')}${print ? '' : '　上の「日当を入れる」から入れてください。'}</p>` : ''}`;
+  const cells = r => `<td>${n(r.D)}</td><td>${n(r.N)}</td><td>${money(r.base)}</td><td>${money(r.trans)}</td><td>${money(r.allow)}</td><td class="work">${money(r.gross)}</td><td>${money(r.tax)}</td><td>${money(r.ins)}</td><td>${money(r.other)}</td><td class="work">${money(r.net)}</td>`;
+  const S0 = { D: sum('D'), N: sum('N'), base: sum('base'), trans: sum('trans'), allow: sum('allow'), gross: sum('gross'), tax: sum('tax'), ins: sum('ins'), other: sum('other'), net: sum('net') };
+  return `${head}<table class="sum"><thead><tr><th class="nm">隊員</th><th>日勤<br>回数</th><th>夜勤<br>回数</th><th>基本給<br>（日当×回数）</th><th>交通費</th><th>手当</th><th class="work">総支給額</th><th>所得税</th><th>社会<br>保険料</th><th>その他<br>の控除</th><th class="work">差引<br>支給額</th>${print ? '' : '<th></th>'}</tr></thead>
+    <tbody>${rows.map(r => `<tr class="${r.p.retired ? 'gone' : ''}"><th class="nm">${esc(r.p.name)}${r.p.retired ? '（退職）' : ''}${r.p.kind ? `<small>${esc(kindLabel(r.p.kind))}</small>` : ''}</th>${cells(r)}${print ? '' : `<td><button class="mini" data-act="payEdit" data-id="${esc(r.p.id)}">入力</button></td>`}</tr>`).join('')}</tbody>
+    <tfoot><tr><th class="nm">合計</th>${cells(S0)}${print ? '' : '<td></td>'}</tr></tfoot></table>
+    <p class="hint">回数は配置表の予定から数えます。日当は「日当を入れる」、交通費・手当・控除は各行の「入力」で入れます。<b>所得税と社会保険料は自動では計算しません。</b>給与計算ソフトや税理士・社労士の数字を入れてください。残業・深夜の割増も計算しません（手当に入れます）。</p>`;
+}
+function editPay(pid) {
+  if (!S.privLoaded) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
+  const p = S.company?.people?.[pid]; if (!p) return;
+  const mk = monthKey(S.month), v = payIn(pid), old = { trans: transOf(pid), allow: yenNum(v.allow), tax: yenNum(v.tax), ins: yenNum(v.ins), other: yenNum(v.other), allowNote: String(v.allowNote || ''), otherNote: String(v.otherNote || '') };
+  const num = (k, l) => `<label class="mrow">${l}<input type="number" name="${k}" min="0" max="9999999" step="1" inputmode="numeric" value="${old[k] || ''}" placeholder="0"></label>`;
+  const txt = (k, l) => `<label class="mrow">${l}<input name="${k}" maxlength="40" value="${esc(old[k])}" autocomplete="off"></label>`;
+  formModal(`<h3>${esc(p.name)}　${monthLabel(mk)}分の給与</h3><p class="hint" style="margin:0 0 12px">金額は円です。事務所だけに見えます。</p>
+    ${num('trans', '交通費（1勤務あたり。毎月同じ額を使います）')}
+    <div class="mrow2">${num('allow', 'この月の手当')}${txt('allowNote', '手当の内容（明細に出ます）')}</div>
+    <div class="mrow2">${num('tax', '所得税')}${num('ins', '社会保険料')}</div>
+    <div class="mrow2">${num('other', 'その他の控除')}${txt('otherNote', '控除の内容（明細に出ます）')}</div>`, f => {
+    const now = {};
+    for (const k of ['trans', 'allow', 'tax', 'ins', 'other']) {
+      const el = f.elements[k], x = el.value.trim() === '' ? 0 : Number(el.value);
+      if (el.validity?.badInput || !Number.isInteger(x) || x < 0 || x > 9999999) { toast('金額は 0〜9,999,999 の数字で入れてください', true); el.focus(); return false; }
+      now[k] = x;
+    }
+    now.allowNote = f.elements.allowNote.value.trim(); now.otherNote = f.elements.otherNote.value.trim();
+    if (Object.keys(now).every(k => now[k] === old[k])) return;
+    if (!S.company?.people?.[pid]) { toast('この隊員は削除されたので保存できません', true); return; }
+    const { trans, ...month } = now;
+    store.setPrivate({ ...(trans !== old.trans ? { people: { [pid]: { trans } } } : {}), payroll: { [mk]: { [pid]: month } } }, `「${p.name}」の${monthLabel(mk)}分の給与の入力を変更`).then(ok => { if (ok) toast('保存しました'); });
+  });
+}
+// 給与明細（1人1ページ。請求書と同じ枠。会社名は「請求元」のもの）
+function payslipHtml(r, payDate) {
+  const v = issuerOf(), mk = monthKey(S.month), pid = r.p.id;
+  const line = (l, cnt, unit, amt, note = '') => `<tr><td>${l}${note ? `　<small>${esc(note)}</small>` : ''}</td><td class="r">${cnt === '' ? '' : cnt + '回'}</td><td class="r">${unit === '' ? '' : yen(unit)}</td><td class="r">${yen(amt)}</td></tr>`;
+  const sec = l => `<tr class="sec"><td colspan="4">${l}</td></tr>`, tot = (l, a) => `<tr class="tot"><td colspan="3">${l}</td><td class="r">${yen(a)}</td></tr>`;
+  return `<section class="inv">
+    <div class="invMeta">${payDate ? `支給日　${jpDate(payDate)}` : ''}</div>
+    <h1 class="invT">給与明細書</h1>
+    <div class="invHead">
+      <div class="invTo"><div class="invName">${esc(r.p.name)}　様</div>
+        <table class="invInfo"><tr><th>対象</th><td>${monthLabel(mk)}分</td></tr><tr><th>出勤日数</th><td>${r.days}日（日勤 ${r.D}回・夜勤 ${r.N}回）</td></tr></table>
+        <div class="invTotal"><span>差引支給額</span><b>${yen(r.net)}</b></div></div>
+      <div class="invFrom"><b>${esc(v.name)}</b>
+${esc([[v.zip && '〒' + v.zip, v.addr].filter(Boolean).join(' '), v.tel && 'TEL ' + v.tel].filter(Boolean).join('\n'))}</div>
+    </div>
+    <table class="invTab"><thead><tr><th>項目</th><th>回数</th><th>単価</th><th>金額</th></tr></thead><tbody>
+      ${sec('支給')}${r.D ? line('基本給（日勤）', r.D, payOf(pid, 'D'), r.D * payOf(pid, 'D')) : ''}${r.N ? line('基本給（夜勤）', r.N, payOf(pid, 'N'), r.N * payOf(pid, 'N')) : ''}
+      ${r.trans ? line('交通費', r.D + r.N, transOf(pid), r.trans) : ''}${r.allow ? line('手当', '', '', r.allow, r.allowNote) : ''}${tot('支給額の合計', r.gross)}
+      ${sec('控除')}${line('所得税', '', '', r.tax)}${line('社会保険料', '', '', r.ins)}${r.other ? line('その他の控除', '', '', r.other, r.otherNote) : ''}${tot('控除額の合計', r.ded)}
+      ${tot('差引支給額', r.net)}</tbody></table>
+  </section>`;
+}
+function openPayslips() {
+  if (!S.company || !S.privLoaded) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
+  const t = monthTally(S.month);
+  if (!t) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
+  const rows = payRows(t), mk = monthKey(S.month);
+  if (!rows.length) { toast('この月に勤務のある社員・アルバイトがいません'); return; }
+  const f = formModal(`<h3>${monthLabel(mk)}分の給与明細</h3>
+    <label class="mrow">支給日（なくても可）<input type="date" name="date"></label>
+    <div class="mrow" style="margin-bottom:4px">作る給与明細（金額は差引支給額）</div>
+    <div class="invPick">${rows.map((r, i) => `<label><input type="checkbox" name="g" value="${i}"${r.gross ? ' checked' : ''}><span>${esc(r.p.name)}<small>日勤 ${r.D}回・夜勤 ${r.N}回${r.lack ? '　<span class="neg">日当が入っていません</span>' : ''}</small></span><b>${yen(r.net)}</b></label>`).join('')}</div>
+    <p class="hint">押すと印刷の画面が開きます。送信先（プリンター）で「PDF に保存」を選ぶと、PDF になります。選んだ分は 1つのPDFに、1人1ページで入ります。会社名は、請求書の「請求元」のものが出ます。</p>
+    ${mk >= monthKey(new Date()) ? '<p class="hint"><b>この月はまだ終わっていません。</b>これからの予定も回数に入っています。</p>' : ''}`, f => {
+    const pick = [...f.querySelectorAll('[name=g]:checked')].map(c => rows[+c.value]), date = f.elements.date.value;
+    if (!pick.length) { toast('作る給与明細を選んでください', true); return false; }
+    if (date && !isYmd(date)) { toast('日付を確かめてください', true); return false; }
+    setTimeout(() => printPortrait(pick.map(r => payslipHtml(r, date)).join(''), `給与明細_${monthLabel(mk)}${pick.length === 1 ? '_' + pick[0].p.name : ''}`), 50);
+  }, 'PDFにする');
+  f.classList.add('priceBox');
 }
 // 単価をまとめて入れる画面。変えた所だけを1回で保存する
 function editPrices() {
@@ -2225,6 +2330,13 @@ function csvRows(kind, t, reports = []) {
   if (kind === 'people') return [['隊員・協力会社', '区分', '勤務', '日勤', '夜勤', ...[...work, ...off].map(s => s.name), '未定'],
     ...people.map(p => { const x = t.per[p.id] || { D: 0, N: 0, sites: {} }; return [p.name, p.kind ? kindLabel(p.kind) : '', x.D + x.N, x.D, x.N, ...[...work, ...off].map(s => x.sites[s.id] || 0), unsetDays(p, S.month)]; })];
   if (kind === 'site') return [['現場', '契約先', '延べ人数', '日勤', '夜勤', 'うち協力会社'], ...work.map(s => { const x = t.bySite[s.id]; return [s.name, clientOf(s.id), x.D + x.N, x.D, x.N, x.help]; })];
+  if (kind === 'pay') {
+    const rows = payRows(t), sum = k => total(rows, r => r[k]);
+    return [['隊員', '区分', '出勤日数', '日勤の回数', '日勤の日当', '夜勤の回数', '夜勤の日当', '基本給', '交通費', '手当', '手当の内容', '総支給額', '所得税', '社会保険料', 'その他の控除', '控除の内容', '差引支給額'],
+      ...rows.map(r => [r.p.name, r.p.kind ? kindLabel(r.p.kind) : '', r.days, r.D, payOf(r.p.id, 'D'), r.N, payOf(r.p.id, 'N'), r.base, r.trans, r.allow, r.allowNote, r.gross, r.tax, r.ins, r.other, r.otherNote, r.net]),
+      ['合計', '', sum('days'), sum('D'), '', sum('N'), '', sum('base'), sum('trans'), sum('allow'), '', sum('gross'), sum('tax'), sum('ins'), sum('other'), '', sum('net')],
+      [], ['金額は円。回数は配置表の予定から。所得税・社会保険料は入れた数字（自動では計算しない）']];
+  }
   if (kind === 'biz') {
     const rows = bizRows(), line = (l, r) => [l, r.n, r.sales, r.help, r.own, grossOf(r), rateOf(r)], sum = k => total(rows, r => r[k]);
     return [['月', '延べ人数', '売上', '協力会社への支払', '社員・アルバイトの人件費', '粗利', '粗利率'], ...rows.map(r => line(monthLabel(monthKey(r.f)), r)),
@@ -2252,7 +2364,7 @@ function csvRows(kind, t, reports = []) {
 }
 async function saveCsv(kind) {
   const first = S.month, t = monthTally(first);
-  if (!t || (kind === 'money' && !S.privLoaded) || (kind === 'biz' && !(S.privLoaded && S.biz.loaded && !S.biz.err))) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
+  if (!t || ((kind === 'money' || kind === 'pay') && !S.privLoaded) || (kind === 'biz' && !(S.privLoaded && S.biz.loaded && !S.biz.err))) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
   let reports = [];
   if (kind === 'detail') {
     try { reports = await store.getReports(monthKey(first) + '-01', ds(addDays(addMonths(first, 1), -1))); }
@@ -2260,15 +2372,15 @@ async function saveCsv(kind) {
     if (monthKey(first) !== monthKey(S.month)) { toast('月を移ったので、CSVをやめました'); return; }
   }
   const a = document.createElement('a'), url = URL.createObjectURL(new Blob([csvText(csvRows(kind, t, reports))], { type: 'text/csv;charset=utf-8' }));
-  a.href = url; a.download = `${monthKey(first)}_${{ people: '隊員別', site: '現場別', detail: '勤務明細', money: '売上・粗利', biz: `経営_${S.biz.span}か月` }[kind]}.csv`;
+  a.href = url; a.download = `${monthKey(first)}_${{ people: '隊員別', site: '現場別', detail: '勤務明細', money: '売上・粗利', pay: '給与', biz: `経営_${S.biz.span}か月` }[kind]}.csv`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
   toast(`${a.download} を出しました`);
 }
 function csvModal() {
   const f = formModal(`<h3>${monthLabel(monthKey(S.month))}のCSV</h3><div class="acks col">
-    ${[['people', '隊員別', '隊員ごとの日勤・夜勤の回数と、協力会社の延べ人数（給与・支払い用）'], ['site', '現場別', '現場ごとの延べ人数（請求用）'], ['detail', '勤務明細', '1勤務1行（協力会社は現場ごとに人数）。予定の時間と、出勤・退勤の時刻'], ['money', '売上・粗利', '現場ごとの売上・粗利と、協力会社への支払額・社員とアルバイトの人件費（税抜）'], ...(S.sumBy === 'biz' ? [['biz', '経営', `見ている月までの ${S.biz.span}か月の、月ごとの売上・粗利`]] : [])].map(([v, l, h], i) =>
-      `<label><input type="radio" name="k" value="${v}"${(S.sumBy === 'money' || S.sumBy === 'biz' ? v === S.sumBy : !i) ? ' checked' : ''}><span><b>${l}</b><br><small>${h}</small></span></label>`).join('')}</div>
+    ${[['people', '隊員別', '隊員ごとの日勤・夜勤の回数と、協力会社の延べ人数（給与・支払い用）'], ['site', '現場別', '現場ごとの延べ人数（請求用）'], ['detail', '勤務明細', '1勤務1行（協力会社は現場ごとに人数）。予定の時間と、出勤・退勤の時刻'], ['money', '売上・粗利', '現場ごとの売上・粗利と、協力会社への支払額・社員とアルバイトの人件費（税抜）'], ['pay', '給与', '社員・アルバイトごとの基本給・交通費・手当・控除・差引支給額'], ...(S.sumBy === 'biz' ? [['biz', '経営', `見ている月までの ${S.biz.span}か月の、月ごとの売上・粗利`]] : [])].map(([v, l, h], i) =>
+      `<label><input type="radio" name="k" value="${v}"${(['money', 'pay', 'biz'].includes(S.sumBy) ? v === S.sumBy : !i) ? ' checked' : ''}><span><b>${l}</b><br><small>${h}</small></span></label>`).join('')}</div>
     <p class="hint">これからの予定も入ります。締めた後に使うときは、月が終わってから出してください。</p>`, f => { saveCsv(f.elements.k.value); }, 'CSVを出す');
   f.querySelector('[name=k]:checked').focus();
 }
@@ -3620,7 +3732,7 @@ const furi = s => `<span class="furi">${s.kana ? `<span class="fk">${esc(s.kana)
 function printWeek() {
   const title = (h, sub) => `<h1>${esc(S.company.name)}　${h}<small>${sub}</small></h1>`;
   $('#print').innerHTML = S.view === 'month'
-    ? title(`月の集計（${S.sumBy === 'site' ? '現場別' : S.sumBy === 'money' ? '売上・粗利' : S.sumBy === 'biz' ? `経営・${S.biz.span}か月` : '隊員別'}）`, monthLabel(monthKey(S.month))) + monthSummary(true)
+    ? title(`月の集計（${S.sumBy === 'site' ? '現場別' : S.sumBy === 'money' ? '売上・粗利' : S.sumBy === 'pay' ? '給与' : S.sumBy === 'biz' ? `経営・${S.biz.span}か月` : '隊員別'}）`, monthLabel(monthKey(S.month))) + monthSummary(true)
     : title('警備配置表', weekRange(weekDays())) + (S.view === 'board' ? boardPrint() : allTable(visiblePeople(), weekDays()));
   window.print();
 }
@@ -4466,6 +4578,8 @@ app.addEventListener('click', e => {
     case 'sumBy': S.sumBy = d.v; renderMain(); break;
     case 'csv': csvModal(); break;
     case 'prices': if (S.role === 'edit') editPrices(); break;
+    case 'payEdit': if (S.role === 'edit') editPay(d.id); break;
+    case 'payslips': if (S.role === 'edit') openPayslips(); break;
     case 'bizSpan': S.biz.span = +d.v; renderMain(); break;
     case 'clientNew': editClient(''); break;
     case 'clientEdit': editClient(d.id); break;
