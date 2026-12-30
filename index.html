@@ -315,7 +315,7 @@ table.ptab{width:100%;border-collapse:collapse;margin:0 0 6px}
 .kview img{display:block;max-width:240px;border:1px solid var(--line);border-radius:6px;margin-top:4px}
 .krep .invTab th{width:26mm;background:#e8e8e8;text-align:left;font-weight:600;white-space:nowrap;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .krep .invTab td{white-space:pre-wrap;word-break:break-word}
-.krep tr.tall td{height:70mm;vertical-align:top}
+.krep tr.tall td{height:60mm;vertical-align:top}
 .krep tr.sig td{height:34mm}
 .krep img{max-height:26mm;max-width:80mm;vertical-align:middle;margin-left:6mm}
 /* 請求書（印刷して PDF にする。仮の様式） */
@@ -1137,7 +1137,7 @@ function makeDemoStore() {
     async setWish(pid, month, days, note) { const id = wishId(month, pid); data.wishes[id] = { id, pid, month, days, note, at: Date.now() }; return done(); },
     onKreps(from, to, cb) { const r = { get: () => clone(Object.values(data.kreps).filter(k => k.date >= from && k.date <= to)), cb }; subsR.add(r); cb(r.get()); return () => subsR.delete(r); },
     onKrepIds(ids, cb) { const r = { get: () => clone(ids.map(id => data.kreps[id]).filter(Boolean)), cb }; subsR.add(r); cb(r.get()); return () => subsR.delete(r); },
-    async setKrep(key, pid, rec) { const id = repId(key, pid); data.kreps[id] = { id, date: dateOf(key), shift: shiftOf(key), pid, ...rec, at: Date.now() }; return done(); },
+    async setKrep(key, sid, pid, rec) { const id = krepId(key, sid); data.kreps[id] = { id, date: dateOf(key), shift: shiftOf(key), site: sid, pid, ...rec, at: Date.now() }; return done(); },
     onEditors(cb) { subsE.add(cb); cb(clone(data.editors)); return () => subsE.delete(cb); },
     async addEditors(list, hist) { for (const e of list) if (!data.editors.includes(e)) data.editors.push(e); return done(hist); },
     async removeEditor(email, hist) { data.editors = data.editors.filter(x => x !== email); return done(hist); },
@@ -1155,7 +1155,7 @@ function makeDemoStore() {
                                     隊員は自分の出勤・退勤だけを1回ずつ書ける（時刻はサーバーの時刻）。直せるのは編集者だけ
    companies/{会社ID}/private/info … 契約先 {sites:{現場ID:{client}}} と隊員のメール {people:{隊員ID:{email}}}（編集者だけ。隊員に見せない）
    companies/{会社ID}/wishes/{月_隊員ID} … シフトの希望 {pid, month, days:{日付:'A'|'D'|'N'|'X'}, note, at}。隊員は自分の分だけ読み書きできる
-   companies/{会社ID}/kreports/{日付_区分_隊員ID} … 警備報告書 {date, shift, pid, site, from, to, rest, work, trouble, text, signer, sign, at}。隊員は自分の分だけ読み書きできる
+   companies/{会社ID}/kreports/{日付_区分_現場ID} … 警備報告書（現場ごとに1枚） {date, shift, site, pid＝出した隊員, crew＝その現場の警備員の名前, from, to, rest, work, trouble, text, signer, sign, at}。隊員は読める。直せるのは出した本人と事務所だけ
    acl/{会社ID}                  … 編集できる人のメールアドレス {editors:[…]}（編集者だけ読める）
    config/lock                   … 配置表を作った印。1つ作ったら以後は誰も作れない
    1マスずつ merge で書くので、2台で別のマスを同時に触っても消し合わない。
@@ -1383,7 +1383,7 @@ const Cloud = {
       setWish(pid, month, days, note) { return xSend(F.doc(wcol, wishId(month, pid)), { pid, month, days, note }); },
       onKreps(from, to, cb, onErr) { return F.onSnapshot(F.query(kcol, F.where('date', '>=', from), F.where('date', '<=', to)), s => cb(s.docs.map(xDoc)), e => { console.error(e); onErr?.(e); }); },
       onKrepIds(ids, cb, onErr) { return xIds(kcol, ids, cb, onErr); },
-      setKrep(key, pid, rec) { return xSend(F.doc(kcol, repId(key, pid)), { date: dateOf(key), shift: shiftOf(key), pid, ...rec }); },
+      setKrep(key, sid, pid, rec) { return xSend(F.doc(kcol, krepId(key, sid)), { date: dateOf(key), shift: shiftOf(key), site: sid, pid, ...rec }); },
       onEditors(cb, onErr) { return F.onSnapshot(aref, s => { if (s.exists()) cb(s.data().editors || []); }, e => { console.error(e); onErr?.(e); }); },
       // 一覧を丸ごと書かず、足す・抜くだけを送る（2人が同時に触っても、片方の変更が消えない）
       addEditors(list, hist) { return commit(b => b.update(aref, { editors: F.arrayUnion(...list) }), hist); },
@@ -1453,6 +1453,7 @@ function ensureWatch() {
 /* ---- 出勤・退勤の報告 ---- */
 const repId = (key, pid) => `${dateOf(key)}_${shiftOf(key)}_${pid}`;
 const repOf = (key, pid) => S.rep[repId(key, pid)] || null;
+const krepId = (key, sid) => `${dateOf(key)}_${shiftOf(key)}_${sid}`;   // 警備報告書は現場ごとに1枚
 function repWanted() {
   if (S.screen !== 'app' || !store) return null;
   if (S.role === 'view') {
@@ -1500,7 +1501,8 @@ function krepWanted() {
   if (S.screen !== 'app' || !store || !optOn('kreport')) return null;
   if (S.role === 'view') {
     if (!S.me) return null;
-    const ids = dutyKeys().map(k => repId(k, S.me));
+    const ids = dutyKeys().map(k => [k, dutySite(k)]).filter(x => x[1]).map(([k, sid]) => krepId(k, sid));
+    if (!ids.length) return null;
     return { key: 'v:' + ids.join(), sub: (cb, bad) => store.onKrepIds(ids, cb, bad) };
   }
   return S.tab === 'attend' ? { key: 'a:' + S.attDay, sub: (cb, bad) => store.onKreps(S.attDay, S.attDay, cb, bad) } : null;
@@ -2417,14 +2419,14 @@ function attendBody() {
   const err = S.repErr ? `<div class="aerr">${esc(S.repErr)}</div>` : '';
   const rows = attendRows().map(r => ({ ...r, st: r.n ? 'help' : repState(r.rec, S.company.sites[r.sid], r.key) }));
   if (!rows.length) return err + '<div class="panel"><div class="empty">この日に配置されている隊員はいません</div></div>';
-  const cnt = k => rows.filter(r => r.st === k).length, kOn = optOn('kreport');
+  const cnt = k => rows.filter(r => r.st === k).length, kOn = optOn('kreport'), kSeen = new Set();   // 警備報告書は現場ごとに1枚なので、その現場の最初の行にだけ出す
   const time = (r, f) => r.rec?.[f + 'At'] ? `<b>${hmOn(r.rec[f + 'At'], r.key)}</b>${r.rec[f + 'By'] === 'office' ? '<small>事務所</small>' : ''}` : '<span class="z">―</span>';
   return err + `<div class="chips">${Object.entries(REP_ST).map(([k, l]) => `<span class="chip s-${k}${cnt(k) ? '' : ' zero'}">${l} <b>${cnt(k)}</b></span>`).join('')}</div>
     <div class="gridwrap"><table class="att"><thead><tr><th>区分</th><th>現場</th><th>隊員</th><th>予定</th><th>出勤</th><th>退勤</th><th>状態</th>${kOn ? '<th>警備報告書</th>' : ''}<th></th></tr></thead><tbody>${rows.map(r => {
-      const s = S.company.sites[r.sid], kr = kOn && !r.n ? S.krep.map[repId(r.key, r.p.id)] : null;
+      const s = S.company.sites[r.sid], kid = krepId(r.key, r.sid), kr = kOn && !r.n ? S.krep.map[kid] : null, kFirst = !r.n && !kSeen.has(kid); if (!r.n) kSeen.add(kid);
       if (r.n) return `<tr class="s-help"><td>${shiftTag(shiftOf(r.key))}</td><td>${esc(siteLabel(r.sid))}</td><td><b>${esc(r.p.name)}</b> ${r.n}名</td><td class="nw">${timeText(s, shiftOf(r.key))}</td><td colspan="${kOn ? 5 : 4}" class="hint">協力会社（報告なし）</td></tr>`;
       return `<tr class="s-${r.st}"><td>${shiftTag(shiftOf(r.key))}</td><td>${esc(siteLabel(r.sid))}${!r.planned ? '<small class="warn">今は配置されていません</small>' : r.rec && r.rec.site !== r.sid && S.company.sites[r.rec.site] ? `<small class="warn">報告は「${esc(siteLabel(r.rec.site))}」</small>` : ''}</td><td><b>${esc(r.p.name)}</b></td>
-        <td class="nw">${timeText(s, shiftOf(r.key))}</td><td class="nw">${time(r, 'in')}</td><td class="nw">${time(r, 'out')}</td><td class="nw"><i class="dot s-${r.st}"></i>${REP_ST[r.st]}</td>${kOn ? `<td class="nw">${kr ? `<button class="mini" data-act="krepView" data-id="${esc(kr.id)}">見る</button>${kr.trouble ? '<small class="warn">事故・異常あり</small>' : ''}` : S.krep.err ? '<span class="z">読めません</span>' : '<span class="z">―</span>'}</td>` : ''}
+        <td class="nw">${timeText(s, shiftOf(r.key))}</td><td class="nw">${time(r, 'in')}</td><td class="nw">${time(r, 'out')}</td><td class="nw"><i class="dot s-${r.st}"></i>${REP_ST[r.st]}</td>${kOn ? `<td class="nw">${!kFirst ? '<span class="z">〃</span>' : kr ? `<button class="mini" data-act="krepView" data-id="${esc(kr.id)}">見る</button>${kr.trouble ? '<small class="warn">事故・異常あり</small>' : ''}` : S.krep.err ? '<span class="z">読めません</span>' : '<span class="z">―</span>'}</td>` : ''}
         <td class="nw"><button class="mini" data-act="repEdit" data-pid="${esc(r.p.id)}" data-date="${r.key}" data-site="${esc(r.sid)}">時刻を直す</button></td></tr>`;
     }).join('')}</tbody></table></div>
     <p class="hint">隊員が自分のスマホで押すと、ここに時刻が出ます。予定の開始時刻を過ぎても報告が無いと「出勤 未報告」、予定の終了時刻を1時間過ぎても報告が無いと「退勤 未報告」になります。電話などで確かめたときは「時刻を直す」から入れてください。</p>`;
@@ -4140,7 +4142,7 @@ function settingsBody() {
     <p class="hint">${S.mode === 'cloud' ? '「隊員の登録」にメールが入っている人だけが見られます。あなたが開くと、名前を選んで見るだけの確認用の画面になります。' : 'お試しモードでは、このパソコンのこのブラウザでしか開けません。ログインの画面も出ません（名前を選んで試せます）。'}</p>
     <h3>隊員の機能</h3>
     <label class="optrow"><input type="checkbox" data-opt="wish"${optOn('wish') ? ' checked' : ''}><span><b>シフト申請</b>　隊員が自分の画面から、出られる日と休みたい日を出します。ホワイトボードと表に印が出ます。</span></label>
-    <label class="optrow"><input type="checkbox" data-opt="kreport"${optOn('kreport') ? ' checked' : ''}><span><b>警備報告書</b>　隊員が退勤のときにスマホで書きます。現場の責任者のサインももらえます。「出勤・退勤」で見て、PDF にできます。</span></label>
+    <label class="optrow"><input type="checkbox" data-opt="kreport"${optOn('kreport') ? ' checked' : ''}><span><b>警備報告書</b>　現場ごとに1枚。その現場の隊員のだれか1人が、スマホで書きます。現場の責任者のサインももらえます。「出勤・退勤」で見て、PDF にできます。</span></label>
     ${S.mode === 'cloud' ? '<p class="hint">初めてオンにする前に、Firebase のルールの追加が要ります。追加の前にオンにすると、隊員の画面に「まだ使えません」と出ます。</p>' : ''}
     ${editorsSection()}
     ${S.mode === 'demo'
@@ -4230,6 +4232,18 @@ const pickMe = people => `<label class="vpick"><span>名前</span><select data-a
 /* ---- 出勤・退勤のボタン ---- */
 // 報告できる枠：昨日の日勤（日付をまたいで残っているとき）・昨日の夜勤・今日の日勤・今日の夜勤
 const dutyKeys = () => { const y = yesterdayStr(), t = todayStr(); return [y, slotKey(y, 'N'), t, slotKey(t, 'N')]; };
+// その枠で自分が入っている現場。出勤を報告した後に事務所が配置を変えても、退勤までは報告した現場で出す
+function dutySite(key) { const rec = repOf(key, S.me), cs = wkCell(S.me, key)?.site; return (rec && !rec.outAt ? rec.site : cs && isWorkSite(cs) ? cs : rec?.site) || ''; }
+// その現場に入っている警備員の名前（協力会社は人数）
+function siteCrew(key, sid) {
+  const out = [];
+  for (const p of sortedPeople(true)) {
+    if (isVehicle(p)) continue;
+    if (isHelp(p)) { const n = helpMap(wkCell(p.id, key))[sid]; if (n) out.push(`${p.name} ${n}名`); }
+    else if (wkCell(p.id, key)?.site === sid) out.push(p.name);
+  }
+  return out.join('、');
+}
 const REP_EARLY = 4 * 3600000;   // 出勤の報告は、予定の開始の4時間前から押せる
 function dutyCards() {
   const loaded = S.repLoaded && dutyKeys().every(k => S.wkLoaded.has(wkOf(k)));
@@ -4237,9 +4251,7 @@ function dutyCards() {
   if (S.repErr) return `<div class="duty"><p>${esc(S.repErr)}</p></div>`;
   const now = Date.now(), today = todayStr();
   const list = dutyKeys().map(key => {
-    const rec = repOf(key, S.me), cs = wkCell(S.me, key)?.site;
-    // 出勤を報告した後に事務所が配置を変えても、退勤までは報告した現場で出す
-    const sid = rec && !rec.outAt ? rec.site : cs && isWorkSite(cs) ? cs : rec?.site;
+    const rec = repOf(key, S.me), sid = dutySite(key);
     if (!sid) return null;
     const s = S.company.sites[sid], [st, en] = planMs(s, key);
     // 昨日の分は、勤務中か、終わってから3時間のあいだだけ出す（昨日の日勤は勤務中のときだけ）
@@ -4257,29 +4269,34 @@ function dutyCards() {
       ${rec?.inAt ? `<div class="dt"><span>出勤 <b>${hmOn(rec.inAt, key)}</b></span>${rec.outAt ? `<span>退勤 <b>${hmOn(rec.outAt, key)}</b></span>` : ''}</div>` : ''}${wait}${btn}${krepBtn(key, rec, attr)}</div>`;
   }).join('');
 }
-/* ---- 警備報告書（隊員が退勤のときに書く。現場の責任者のサインももらえる） ---- */
+/* ---- 警備報告書（現場ごとに1枚。その現場の隊員のだれか1人が書く。現場の責任者のサインももらえる） ---- */
 function krepBtn(key, rec, attr) {
   if (!optOn('kreport') || !rec?.inAt || S.preview || !S.krep.loaded) return '';
   if (S.krep.err) return '<p class="dwait">警備報告書は、まだ使えません（事務所の設定が終わっていません）。</p>';
-  const k = S.krep.map[repId(key, S.me)];
-  return `<button class="dbtn2" data-act="krepEdit" ${attr}>${k ? '警備報告書を直す（提出済み）' : '警備報告書を書く'}</button>`;
+  const k = S.krep.map[krepId(key, dutySite(key))];
+  if (k && k.pid !== S.me) return `<p class="dwait">この現場の警備報告書は、${esc(personLabel(k.pid))}さんが出しました。</p>`;
+  return `<button class="dbtn2" data-act="krepEdit" ${attr}>${k ? '警備報告書を直す（提出済み）' : '警備報告書を書く（現場で1枚）'}</button>`;
 }
 function editKrep(key, sid) {
-  const me = S.me, s = S.company?.sites?.[sid], cur = S.krep.map[repId(key, me)]; if (!me || !s) return;
+  const me = S.me, s = S.company?.sites?.[sid], cur = S.krep.map[krepId(key, sid)]; if (!me || !s) return;
+  if (cur && cur.pid !== me) { toast(`この現場の警備報告書は、${personLabel(cur.pid)}さんが出しました`); return; }
   const [pa, pb] = siteTime(s, shiftOf(key));
   let signed = !!cur?.sign;
   const f = formModal(`<h3>警備報告書</h3><p class="mbreak">${esc(s.name)}　${slotLabel(key)}</p>
+    <p class="hint" style="margin:0 0 8px">この現場で1枚です。だれか1人が出せば、ほかの人は出さなくてかまいません。</p>
+    <label class="mrow">警備員（この現場の全員）<textarea name="crew" rows="2" maxlength="300" required>${esc(cur?.crew ?? siteCrew(key, sid))}</textarea></label>
     <div class="mrow2"><label class="mrow">開始<input type="time" name="from" required value="${isHm(cur?.from) ? cur.from : pa}"></label><label class="mrow">終了<input type="time" name="to" required value="${isHm(cur?.to) ? cur.to : pb}"></label><label class="mrow">休憩（分）<input type="number" name="rest" min="0" max="600" step="1" inputmode="numeric" value="${cur?.rest ?? 60}"></label></div>
     <label class="mrow">業務の内容<input name="work" maxlength="60" value="${esc(cur?.work ?? '交通誘導警備')}" autocomplete="off"></label>
     <div class="mrow">事故・異常<div class="acks"><label><input type="radio" name="tr" value=""${cur?.trouble ? '' : ' checked'}>なし</label><label><input type="radio" name="tr" value="1"${cur?.trouble ? ' checked' : ''}>あり</label></div></div>
     <label class="mrow">報告すること（事故・異常が「あり」のときは、いつ・どこで・何があったか）<textarea name="text" rows="3" maxlength="600">${esc(cur?.text || '')}</textarea></label>
     <label class="mrow">確認した人（現場の責任者）の名前<input name="signer" maxlength="40" value="${esc(cur?.signer || '')}" autocomplete="off"></label>
     <div class="mrow">確認のサイン（現場の責任者に、指で書いてもらいます。なくても出せます）<canvas class="sigpad" width="600" height="220"></canvas><span><button type="button" class="mini" data-k="clr">サインを消す</button></span></div>`, f => {
-    const el = f.elements, rest = Number(el.rest.value || 0), trouble = el.tr.value === '1', text = el.text.value.trim();
+    const el = f.elements, rest = Number(el.rest.value || 0), trouble = el.tr.value === '1', text = el.text.value.trim(), crew = el.crew.value.trim();
+    if (!crew) { toast('警備員の名前を入れてください', true); return false; }
     if (!isHm(el.from.value) || !isHm(el.to.value)) { toast('開始と終了の時刻を入れてください', true); return false; }
     if (!Number.isInteger(rest) || rest < 0 || rest > 600) { toast('休憩は 0〜600 の数字（分）で入れてください', true); return false; }
     if (trouble && !text) { toast('事故・異常が「あり」のときは、内容を書いてください', true); return false; }
-    store.setKrep(key, me, { site: sid, from: el.from.value, to: el.to.value, rest, work: el.work.value.trim(), trouble, text, signer: el.signer.value.trim(), sign: signed ? cv.toDataURL('image/png') : '' })
+    store.setKrep(key, sid, me, { crew, from: el.from.value, to: el.to.value, rest, work: el.work.value.trim(), trouble, text, signer: el.signer.value.trim(), sign: signed ? cv.toDataURL('image/png') : '' })
       .then(ok => { if (ok) toast('警備報告書を出しました'); });
   }, '報告書を出す');
   // サインの欄：指やマウスでなぞった所に線を引く
@@ -4294,20 +4311,23 @@ function editKrep(key, sid) {
   f.addEventListener('click', e => { if (e.target.closest('[data-k=clr]')) { g.clearRect(0, 0, cv.width, cv.height); signed = false; } });
 }
 // 事務所：出された報告書を見る。押すと PDF（印刷の画面）
+const krepCrew = k => k.crew || personLabel(k.pid);
 const krepWho = k => `${jpDate(k.date)}（${DOW[pd(k.date).getDay()]}）${SH[k.shift] || ''}`;
 function viewKrep(id) {
   const k = S.krep.map[id]; if (!k) return;
   formModal(`<h3>警備報告書</h3><div class="kview"><b>${esc(siteLabel(k.site))}</b>
-${krepWho(k)}　${esc(personLabel(k.pid))}
+${krepWho(k)}
+警備員：${esc(krepCrew(k))}
+出した人：${esc(personLabel(k.pid))}
 勤務 ${esc(k.from)}〜${esc(k.to)}（休憩 ${+k.rest || 0}分）　${esc(k.work || '')}
 事故・異常：${k.trouble ? '<b class="neg">あり</b>' : 'なし'}
 ${k.text ? esc(k.text) + '\n' : ''}確認した人：${esc(k.signer || '―')}${k.sign ? `<img src="${esc(k.sign)}" alt="確認のサイン">` : '\n（サインなし）'}</div>
-    <p class="hint">${k.at ? `${ymd(ds(new Date(k.at)))} ${hm(k.at)} に出されました。` : ''}押すと印刷の画面が開きます。「PDF に保存」を選ぶと PDF になります。</p>`, () => { setTimeout(() => printPortrait(krepHtml(k), `警備報告書_${k.date}_${personLabel(k.pid)}`), 50); }, 'PDFにする');
+    <p class="hint">${k.at ? `${ymd(ds(new Date(k.at)))} ${hm(k.at)} に出されました。` : ''}押すと印刷の画面が開きます。「PDF に保存」を選ぶと PDF になります。</p>`, () => { setTimeout(() => printPortrait(krepHtml(k), `警備報告書_${k.date}_${siteLabel(k.site)}`), 50); }, 'PDFにする');
 }
 function printKrepDay() {
   if (!S.krep.loaded) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
   const order = Object.fromEntries(sortedSites(true).map((s, i) => [s.id, i]));
-  const list = Object.values(S.krep.map).sort((a, b) => (a.shift < b.shift ? -1 : a.shift > b.shift ? 1 : (order[a.site] ?? 1e9) - (order[b.site] ?? 1e9)));
+  const list = Object.values(S.krep.map).filter(k => k.id === krepId(k.shift === 'N' ? slotKey(k.date, 'N') : k.date, k.site)).sort((a, b) => (a.shift < b.shift ? -1 : a.shift > b.shift ? 1 : (order[a.site] ?? 1e9) - (order[b.site] ?? 1e9)));
   if (!list.length) { toast('この日に出された警備報告書はありません'); return; }
   printPortrait(list.map(krepHtml).join(''), `警備報告書_${S.attDay}`);
 }
@@ -4325,7 +4345,8 @@ ${esc(issuerText({ ...v, name: '', regNo: '' }))}</div>
     <table class="invTab"><tbody>
       <tr><th>現場名</th><td colspan="3">${esc(siteLabel(k.site))}</td></tr>
       <tr><th>所在地</th><td colspan="3">${esc(s?.address || '')}</td></tr>
-      <tr><th>実施日</th><td>${krepWho(k)}</td><th>警備員</th><td>${esc(personLabel(k.pid))}</td></tr>
+      <tr><th>実施日</th><td>${krepWho(k)}</td><th>報告者</th><td>${esc(personLabel(k.pid))}</td></tr>
+      <tr><th>警備員</th><td colspan="3">${esc(krepCrew(k))}</td></tr>
       <tr><th>勤務時間</th><td>${esc(k.from)}〜${esc(k.to)}</td><th>休憩</th><td>${+k.rest || 0}分</td></tr>
       <tr><th>業務の内容</th><td colspan="3">${esc(k.work || '')}</td></tr>
       <tr><th>事故・異常</th><td colspan="3">${k.trouble ? 'あり' : 'なし'}</td></tr>
