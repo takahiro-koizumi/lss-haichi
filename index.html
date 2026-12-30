@@ -261,6 +261,18 @@ table.ptab{width:100%;border-collapse:collapse;margin:0 0 6px}
 .ptab td.pi{width:120px}
 .ptab input{width:100%;text-align:right;border:1px solid var(--line2);border-radius:6px;padding:5px 6px}
 .priceBox h4{margin:14px 0 4px;font-size:13px}
+/* 経営（月ごとの推移のグラフ） */
+.bizc{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:14px 0 0}
+.bizc{overflow-x:auto}
+.bizc svg{display:block;width:100%;min-width:620px;height:auto;max-height:280px}
+.bizc .lg{display:flex;gap:16px;font-size:12px;color:#666;margin:0 0 6px}
+.bizc .lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.bizc text{font-size:11px;fill:#666;font-family:inherit}
+.bizc text.v{fill:#191919;font-weight:600}
+.bizc .gl{stroke:#e9e9e9;stroke-width:1}
+.bizc .ax{stroke:#bdbdbd;stroke-width:1}
+.bizc .bar:hover{opacity:.75}
+.inv .invAddr{font-size:9.5pt;margin-bottom:1mm}
 /* シフトの希望・警備報告書 */
 .wm{display:inline-block;flex:none;font-style:normal;font-size:10px;line-height:1;padding:2px 3px;border-radius:3px;margin-right:4px;background:#fff;color:#1b6b3a;font-weight:700}
 .wm.wX{background:#ffe1e5;color:#b4233c}
@@ -807,7 +819,7 @@ function memoColorAttr(v) {
 }
 const KIND_SHORT = Object.fromEntries(KINDS.map(k => [k[0], k[2]]));
 
-const TABS = [['table', '配置表'], ['attend', '出勤・退勤'], ['people', '隊員の登録'], ['sites', '現場の登録'], ['history', '履歴'], ['settings', '設定']];
+const TABS = [['table', '配置表'], ['attend', '出勤・退勤'], ['people', '隊員の登録'], ['sites', '現場の登録'], ['clients', '取引先の登録'], ['history', '履歴'], ['settings', '設定']];
 
 const S = {
   mode: 'demo',          // demo＝この端末だけ / cloud＝Firebase
@@ -833,6 +845,7 @@ const S = {
   editorsLoaded: false,  // 一覧が届く前に追加・削除すると、空の一覧を元にしてしまう
   hist: { list: [], loaded: false, n: 100, q: '', err: '' },   // 編集履歴（n＝読む件数）
   unsubC: null, unsubM: null, unsubE: null, unsubH: null, unsubP: null, unsubR: null, pending: false,
+  biz: { span: 12, key: '', wk: {}, loaded: false, err: '' },   // 経営：何か月分か、読んだ週のデータ
   month: firstOfMonth(new Date()), sumBy: 'people',   // 月の集計：見ている月と、隊員別／現場別
   wk: {}, wkLoaded: new Set(),     // 何週分かの配置 wk[月曜] = {cells}（見ている画面に要る週だけ読む）
   priv: { sites: {}, people: {} }, privLoaded: false,   // 契約先 priv.sites[現場ID] = {client}、隊員のメール priv.people[隊員ID] = {email}（隊員は読めない）
@@ -1012,7 +1025,7 @@ function seedDemo() {
     return cells;
   };
   const weeks = {};
-  for (let m = mondayOf(new Date(mon.getFullYear(), mon.getMonth() - 1, 1)); m <= addDays(mon, 7); m = addDays(m, 7)) {
+  for (let m = mondayOf(new Date(mon.getFullYear(), mon.getMonth() - 5, 1)); m <= addDays(mon, 7); m = addDays(m, 7)) {
     weeks[ds(m)] = { cells: weekCells(m, m > mon ? 2 : 6), memos: {}, need: {} };
   }
   const w = weeks[ds(mon)];
@@ -1031,7 +1044,8 @@ function seedDemo() {
     const id = repId(key, pid);
     reports[id] = { id, date: dateOf(key), shift: shiftOf(key), pid, site: c.site, inAt: st - (5 + n) * 60000, inBy: 'self', ...(now > en + 600000 ? { outAt: en + n * 60000, outBy: 'self' } : {}) };
   }
-  const priv = { people: { p_demo0: { email: 'sato@example.com' }, p_demo1: { email: 'suzuki@example.com' } }, sites: { s_demo2: { client: 'お試し建設株式会社', priceD: 19000, priceN: 23000 }, s_demo3: { client: 'お試し工務店', priceD: 18000 }, s_demo4: { client: 'お試し水道株式会社', priceN: 22000 }, s_demo5: { client: 'お試し市 観光課', priceD: 17000 } } };
+  const priv = { people: { p_demo0: { email: 'sato@example.com' }, p_demo1: { email: 'suzuki@example.com' } }, sites: { s_demo2: { client: 'お試し建設株式会社', cid: 'c_demo1', priceD: 19000, priceN: 23000 }, s_demo3: { client: 'お試し工務店', priceD: 18000 }, s_demo4: { client: 'お試し水道株式会社', cid: 'c_demo2', priceN: 22000 }, s_demo5: { client: 'お試し市 観光課', priceD: 17000 } },
+    clients: { c_demo1: { name: 'お試し建設株式会社', kana: 'おためしけんせつ', zip: '220-0000', addr: '神奈川県〇〇市〇〇7-8-9', tel: '045-000-0000', person: '工事部 山田', note: '月末締め・翌月末払い', gone: false }, c_demo2: { name: 'お試し水道株式会社', kana: 'おためしすいどう', zip: '', addr: '', tel: '', person: '', note: '', gone: false } } };
   Object.entries(people).forEach(([id, p]) => { if (p.kind !== 'vehicle') priv.people[id] = { ...priv.people[id], ...(p.kind === 'help' ? { payD: 15000, payN: 18000 } : p.kind === 'staff' ? { payD: 12000, payN: 14500 } : { payD: 10500, payN: 13000 }) }; });
   // シフトの希望の見本（来週の分）
   const wishes = {}, wput = (pid, n, v) => { const k = D(n), id = wishId(k.slice(0, 7), pid); (wishes[id] ||= { id, pid, month: k.slice(0, 7), days: {}, note: '', at: now }).days[k] = v; };
@@ -1508,11 +1522,11 @@ const hmOn = (ms, key) => (ds(new Date(ms)) > dateOf(key) ? '翌' : '') + hm(ms)
 
 // その月の隊員ごと・現場ごとの回数（車両は数えない）。読み込み中なら null
 // per[隊員ID] = {D:日勤, N:夜勤, sites:{現場ID:回数}}（D・N は休み・研修などを除く）、bySite[現場ID] = {D, N, help:うち協力会社, who:{隊員ID:回数}}。協力会社は人数を足した延べ人数、rows＝明細
-function monthTally(first) {
+function monthTally(first, wk = S.wk, has = m => S.wkLoaded.has(m)) {
   const mons = mondaysOf(first), mk = monthKey(first);
-  if (!mons.every(m => S.wkLoaded.has(m))) return null;
+  if (!mons.every(has)) return null;
   const per = {}, bySite = {}, rows = [];
-  for (const m of mons) for (const [pid, by] of Object.entries(S.wk[m]?.cells || {})) {
+  for (const m of mons) for (const [pid, by] of Object.entries(wk[m]?.cells || {})) {
     const who = S.company?.people?.[pid]; if (!who || isVehicle(who)) continue;   // 削除した隊員は数えない
     for (const [key, c] of Object.entries(by || {})) {
       if (key.slice(0, 7) !== mk) continue;
@@ -1572,10 +1586,10 @@ function startData() {
   if (S.role === 'edit') {
     // 契約先と隊員のメール。編集者だけが読める
     S.unsubP = store.onPrivate(d => {
-      d = d || {}; d.sites ||= {}; d.people ||= {};
+      d = d || {}; d.sites ||= {}; d.people ||= {}; d.clients ||= {};
       const same = S.privLoaded && stableJson(d) === stableJson(S.priv);   // 中身が同じ知らせでは描き直さない
       S.priv = d; S.privLoaded = true;
-      if (!same && (S.tab === 'sites' || S.tab === 'people' || (S.tab === 'table' && S.view === 'month'))) refresh();
+      if (!same && (S.tab === 'sites' || S.tab === 'people' || S.tab === 'clients' || (S.tab === 'table' && S.view === 'month'))) refresh();
     }, err => { console.error(err); S.unsubP = null; toast('契約先と隊員のメールを読めませんでした：' + errMsg(err), true); });
     S.unsubE = store.onEditors(list => {
       S.editors = list; S.editorsLoaded = true;
@@ -1670,7 +1684,7 @@ setInterval(() => {
 
 // データが届いたときに描き直す領域。入力欄やボタンのある所は入れない
 // （描き直すと打っている文字が消え、押しかけたボタンも別物になってクリックが効かない）
-const REGIONS = { table: ['grid', () => weekView(), mountBoard], attend: ['att', () => attendBody()], people: ['plist', () => peopleList()], sites: ['slist', () => siteList()], history: ['hlist', () => historyList()], settings: ['edlist', () => editorItems()] };
+const REGIONS = { table: ['grid', () => weekView(), mountBoard], attend: ['att', () => attendBody()], people: ['plist', () => peopleList()], sites: ['slist', () => siteList()], clients: ['clist', () => clientList()], history: ['hlist', () => historyList()], settings: ['edlist', () => editorItems()] };
 function refresh() {
   if (S.screen !== 'app') return;
   // 名前を選ぶ欄を開いている間は、隊員の画面を描き直さない
@@ -1746,6 +1760,7 @@ function renderMain() {
     m.innerHTML = attendBar() + `<div id="att">${attendBody()}</div>`;
   } else if (S.tab === 'people') m.innerHTML = peoplePanel();
   else if (S.tab === 'sites') m.innerHTML = sitesPanel();
+  else if (S.tab === 'clients') m.innerHTML = clientsPanel();
   else if (S.tab === 'history') {
     m.innerHTML = `<section class="panel"><h2>編集履歴</h2>
       <p class="hint">いつ・だれが・何を変えたかを、新しい順に出します。編集できる人だけが見られ、あとから書き換えたり消したりはできません。</p>
@@ -1774,7 +1789,8 @@ function tableBar() {
 const viewSeg = () => `<div class="seg dark">${[['board', 'ホワイトボード'], ['table', '表'], ['month', '月の集計']].map(([k, l]) => `<button data-act="view" data-v="${k}" class="${S.view === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 function monthBar() {
   return `<div class="bar"><div class="seg"><button data-act="month" data-d="-1">◀ 前月</button><button data-act="month" data-d="0">今月</button><button data-act="month" data-d="1">次月 ▶</button></div><div class="wk">${monthLabel(monthKey(S.month))}</div>${viewSeg()}
-    <div class="seg">${[['people', '隊員別'], ['site', '現場別'], ['money', '売上・粗利']].map(([k, l]) => `<button data-act="sumBy" data-v="${k}" class="${S.sumBy === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg">${[['people', '隊員別'], ['site', '現場別'], ['money', '売上・粗利'], ['biz', '経営']].map(([k, l]) => `<button data-act="sumBy" data-v="${k}" class="${S.sumBy === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${S.sumBy === 'biz' ? `<div class="seg">${[6, 12].map(n => `<button data-act="bizSpan" data-v="${n}" class="${S.biz.span === n ? 'on' : ''}">${n}か月</button>`).join('')}</div>` : ''}
     ${S.sumBy === 'money' ? '<button class="btn" data-act="prices">単価を入れる</button><button class="btn" data-act="invoices">請求書を作る</button>' : ''}<span class="sp"></span><button class="btn primary" data-act="csv">CSVで出す</button><button class="btn" data-act="print">印刷</button></div>`;
 }
 // 選べる現場。日勤の欄には日勤のある現場と休み・研修など、夜勤の欄には夜勤のある現場だけを出す
@@ -1840,7 +1856,82 @@ function sumSites(t, off) {
   const used = new Set(Object.keys(t.bySite)), all = sortedSites(true).filter(s => used.has(s.id));
   return all.filter(s => (s.kind === 'off') === off);
 }
-const clientOf = sid => S.priv.sites?.[sid]?.client || '';
+/* 取引先のマスタ priv.clients[取引先ID] = {name, kana, zip, addr, tel, person, note, gone}（事務所だけが読める）
+   現場とは priv.sites[現場ID].cid でつなぐ。前からある文字だけの契約先（client）も、そのまま使える */
+const clientRec = sid => { const c = S.priv.clients?.[S.priv.sites?.[sid]?.cid]; return c && !c.gone ? c : null; };
+const clientOf = sid => clientRec(sid)?.name || S.priv.sites?.[sid]?.client || '';
+const liveClients = () => Object.entries(S.priv.clients || {}).filter(([, c]) => c && !c.gone && c.name).map(([id, c]) => ({ id, ...c }))
+  .sort((a, b) => JA.compare(toYomi(a.kana) || a.name, toYomi(b.kana) || b.name));
+const clientSites = id => sortedSites(true).filter(s => S.priv.sites?.[s.id]?.cid === id);
+// 取引先にまだなっていない、文字だけの契約先
+const looseClients = () => [...new Set(sortedSites(true).filter(s => s.kind !== 'off' && !clientRec(s.id)).map(s => String(S.priv.sites?.[s.id]?.client || '').trim()).filter(Boolean))];
+function clientsPanel() {
+  return `<section class="panel wide"><div class="bar"><h2>取引先の登録</h2><span class="sp"></span><button class="btn primary" data-act="clientNew">＋ 取引先を追加</button></div>
+    <div id="clist">${clientList()}</div></section>`;
+}
+function clientList() {
+  if (!S.company || !S.privLoaded) return '<div class="empty">読み込み中…</div>';
+  const list = liveClients(), loose = looseClients(), dash = '<span class="hint">―</span>';
+  const imp = loose.length ? `<div class="bar"><button class="btn" data-act="clientImport">現場に入っている契約先から取引先を作る（${loose.length}件）</button></div>` : '';
+  if (!list.length) return imp + '<div class="empty">まだ登録されていません</div>';
+  return `${imp}<table class="list"><thead><tr><th>取引先</th><th>住所</th><th>電話・担当</th><th>現場</th><th></th></tr></thead><tbody>${list.map(c => {
+    const sites = clientSites(c.id);
+    return `<tr><td data-l="取引先"><span class="sname"><span><b>${esc(c.name)}</b>${c.kana ? `<small>${esc(c.kana)}</small>` : ''}${c.note ? `<small>${esc(short(c.note))}</small>` : ''}</span></span></td>
+      <td data-l="住所"><span>${c.zip || c.addr ? `${c.zip ? '〒' + esc(c.zip) + ' ' : ''}${esc(c.addr || '')}` : dash}</span></td>
+      <td data-l="電話・担当"><span>${c.tel || c.person ? `${esc(c.tel || '')}${c.tel && c.person ? '<br>' : ''}${c.person ? esc(c.person) + ' 様' : ''}` : dash}</span></td>
+      <td data-l="現場"><span>${sites.length ? sites.map(s => esc(s.name)).join('<br>') : dash}</span></td>
+      <td class="dl nw"><button class="mini" data-act="clientEdit" data-id="${esc(c.id)}">編集</button> <button class="mini danger" data-act="clientDel" data-id="${esc(c.id)}">削除</button></td></tr>`;
+  }).join('')}</tbody></table>
+    <p class="hint">取引先は、事務所だけに見えます。現場とつなぐには、「現場の登録」の「編集」で取引先を選びます。請求書の宛名と住所、警備報告書の宛名、「経営」の取引先別の集計に使います。</p>`;
+}
+function editClient(id) {
+  if (!S.privLoaded) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
+  const c0 = id ? S.priv.clients?.[id] : null; if (id && !c0) return;
+  const c = c0 || {}, F = [['name', '会社名', 60], ['kana', 'ふりがな（なくても可）', 80], ['zip', '郵便番号', 8], ['addr', '住所', 120], ['tel', '電話', 20], ['person', '担当者（請求書の宛名の下に出ます）', 40]];
+  const row = ([k, l, max]) => `<label class="mrow">${l}<input name="${k}" maxlength="${max}" value="${esc(c[k] || '')}" autocomplete="off"${k === 'name' ? ' required' : ''}></label>`;
+  const f = formModal(`<h3>${id ? '取引先の編集' : '取引先の追加'}</h3>${row(F[0])}${row(F[1])}<div class="mrow2">${row(F[2])}${row(F[4])}</div>${row(F[3])}${row(F[5])}
+    <label class="mrow">メモ（締め日・支払いの条件など。なくても可）<textarea name="note" rows="2" maxlength="300">${esc(c.note || '')}</textarea></label>`, f => {
+    const now = Object.fromEntries([...F.map(x => x[0]), 'note'].map(k => [k, f.elements[k].value.trim()]));
+    if (!now.name) { toast('会社名を入れてください', true); return false; }
+    if (liveClients().some(x => x.id !== id && x.name === now.name)) { toast(`「${now.name}」は、もう登録されています`, true); return false; }
+    if (id && Object.keys(now).every(k => now[k] === (c0[k] || ''))) return;
+    store.setPrivate({ clients: { [id || newId('c_')]: { ...now, gone: false } } }, id ? `取引先「${c0.name}」を変更` : `取引先を追加：${now.name}`).then(ok => { if (ok && !id) toast(`「${now.name}」を追加しました`); });
+  });
+  if (!TOUCH) f.elements.name.focus();
+}
+async function deleteClient(id) {
+  const c = S.priv.clients?.[id]; if (!c) return;
+  const sites = clientSites(id);
+  if (!(await ask(`取引先「${c.name}」を削除しますか？${sites.length ? `\n\nつないでいる現場（${sites.length}件）には、契約先の名前だけが文字で残ります。` : ''}`, '削除'))) return;
+  store.setPrivate({ clients: { [id]: { gone: true } }, sites: Object.fromEntries(sites.map(s => [s.id, { cid: '', client: c.name }])) }, `取引先を削除：${c.name}`);
+}
+// 文字で入れてあった契約先を、取引先にする（同じ名前の現場は1つの取引先につなぐ）
+async function importClients() {
+  const loose = looseClients(); if (!loose.length) return;
+  if (!(await ask(`現場に入っている契約先から、取引先を ${loose.length}件 作ります。\n\n${loose.join('\n')}\n\n同じ名前の現場は、同じ取引先につなぎます。住所などは、作った後に「編集」で入れてください。`, '作る'))) return;
+  const have = Object.fromEntries(liveClients().map(c => [c.name, c.id])), clients = {}, sites = {};
+  for (const name of loose) {
+    const cid = have[name] || newId('c_');
+    if (!have[name]) clients[cid] = { name, kana: '', zip: '', addr: '', tel: '', person: '', note: '', gone: false };
+    for (const s of sortedSites(true)) if (s.kind !== 'off' && !clientRec(s.id) && String(S.priv.sites?.[s.id]?.client || '').trim() === name) sites[s.id] = { cid };
+  }
+  store.setPrivate({ clients, sites }, `契約先から取引先を ${loose.length}件 作った`).then(ok => { if (ok) toast('取引先を作りました'); });
+}
+// 隊員・協力会社のくわしい情報（事務所だけが読める）priv.people[隊員ID].info
+function editPersonInfo(pid) {
+  if (!S.privLoaded) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
+  const p = S.company?.people?.[pid]; if (!p) return;
+  const v = isObj(S.priv.people?.[pid]?.info) ? S.priv.people[pid].info : {}, help = isHelp(p);
+  const F = [['tel', '電話', 20, 'tel'], ['addr', '住所', 120, 'text'], ['joined', help ? '取引を始めた日' : '入社日', 10, 'date'], ['license', help ? '担当者' : '資格（交通誘導警備業務2級 など）', 120, 'text'], ['emergency', help ? '夜間・休日の連絡先' : '緊急の連絡先（続柄と電話）', 80, 'text']];
+  formModal(`<h3>${esc(p.name)}　くわしい情報</h3><p class="hint" style="margin:0 0 12px">事務所だけに見えます。隊員の画面には出ません。</p>
+    ${F.map(([k, l, max, type]) => `<label class="mrow">${l}<input name="${k}" type="${type}" maxlength="${max}" value="${esc(v[k] || '')}" autocomplete="off"></label>`).join('')}
+    <label class="mrow">メモ<textarea name="note" rows="3" maxlength="400">${esc(v.note || '')}</textarea></label>`, f => {
+    const now = Object.fromEntries([...F.map(x => x[0]), 'note'].map(k => [k, f.elements[k].value.trim()]));
+    if (Object.keys(now).every(k => now[k] === (v[k] || ''))) return;
+    if (!S.company?.people?.[pid]) { toast('この隊員は削除されたので保存できません', true); return; }
+    store.setPrivate({ people: { [pid]: { info: now } } }, `「${p.name}」のくわしい情報を変更`).then(ok => { if (ok) toast('保存しました'); });
+  });
+}
 function unsetDays(p, first) {
   if (p.retired || isHelp(p)) return 0;   // 未定は今いる隊員だけ数える
   return monthDays(first).filter(d => !isRestDay(d) && !wkCell(p.id, ds(d))?.site && !wkCell(p.id, slotKey(ds(d), 'N'))?.site).length;
@@ -1848,6 +1939,7 @@ function unsetDays(p, first) {
 const total = (list, f) => list.reduce((a, x) => a + (f(x) || 0), 0);
 function monthSummary(print) {
   if (!S.company) return loadingHtml();
+  if (S.sumBy === 'biz') return bizSummary(print);
   const t = monthTally(S.month);
   if (!t) return print ? '<div class="empty">読み込み中です</div>' : loadingHtml();
   const n = v => v ? v : '<span class="z">0</span>';
@@ -1931,6 +2023,68 @@ function moneySummary(t, print) {
     ${own.length ? `<h3 class="sumH">社員・アルバイトの人件費</h3>${payTable(own, '隊員', '回数', '日当', '人件費')}` : ''}
     <p class="hint">金額はどれも税抜です。売上＝現場の請求単価×人数、粗利＝売上−協力会社への支払−社員・アルバイトの人件費。配置表の予定から計算するので、これからの予定も入ります。単価を変えると、前の月の金額も今の単価で出ます。</p>`;
 }
+/* ---- 経営（月ごとの推移と取引先別。見ている月までの 6か月か 12か月） ----
+   開いたときに、その期間の週のデータを1回読む（ほかの人の変更は、開き直すまで入らない）。単価は今のものを全部の月に使う */
+const bizMonths = () => Array.from({ length: S.biz.span }, (_, i) => addMonths(S.month, i - S.biz.span + 1));
+function ensureBiz() {
+  const key = `${S.cid}:${monthKey(S.month)}:${S.biz.span}`;
+  if (S.biz.key === key) return;
+  const st = S.biz = { span: S.biz.span, key, wk: {}, loaded: false, err: '' };
+  const mons = [...new Set(bizMonths().flatMap(f => mondaysOf(f)))];
+  Promise.all(mons.map(m => store.getWeek(m).then(w => { st.wk[m] = w || { cells: {} }; })))
+    .catch(e => { console.error(e); st.err = errMsg(e); })
+    .then(() => { st.loaded = true; if (S.biz === st) watchLater(); });
+}
+// 月ごとの行 [{f:月の1日, n:延べ人数, sales, help, own, site:{現場ID:…}}]
+const bizRows = () => bizMonths().map(f => { const m = moneyTally(monthTally(f, S.biz.wk, () => true)); return { f, ...m.sum, site: m.site, n: total(Object.values(m.site), x => x.D + x.N) }; });
+const manYen = v => { const a = Math.abs(v) / 10000; return (v < 0 ? '−' : '') + (a >= 100 ? Math.round(a).toLocaleString('ja-JP') : (Math.round(a * 10) / 10).toLocaleString('ja-JP')) + '万'; };
+// 売上と粗利の棒グラフ（色は 2系列：青＝売上、橙＝粗利。数字は下の表にもある）
+function bizChart(rows) {
+  const W = 900, H = 250, L = 52, R = 8, T = 16, B = 26, C = ['#257de0', '#f47230'];
+  const vals = rows.flatMap(r => [r.sales, grossOf(r)]), hi0 = Math.max(1, ...vals), lo0 = Math.min(0, ...vals);
+  const step = (x => { const p = 10 ** Math.floor(Math.log10(x)); return [1, 2, 2.5, 5, 10].map(k => k * p).find(k => k >= x); })((hi0 - lo0) / 4);
+  const hi = Math.ceil(hi0 / step) * step, lo = Math.floor(lo0 / step) * step, y = v => T + (H - T - B) * (hi - v) / (hi - lo), band = (W - L - R) / rows.length, bw = Math.max(6, Math.min(26, band * .3));
+  const bar = (x, v, c, tip) => {
+    const y0 = y(0), y1 = y(v), h = Math.abs(y1 - y0), r = Math.min(4, h, bw / 2), d = v >= 0 ? -1 : 1;
+    return h < .5 ? '' : `<path class="bar" fill="${c}" d="M${x},${y0}V${y1 - d * r}Q${x},${y1} ${x + r},${y1}H${x + bw - r}Q${x + bw},${y1} ${x + bw},${y1 - d * r}V${y0}Z"><title>${esc(tip)}</title></path>`;
+  };
+  const ticks = []; for (let v = lo; v <= hi + step / 2; v += step) ticks.push(v);
+  return `<div class="bizc"><div class="lg"><span><i style="background:${C[0]}"></i>売上</span><span><i style="background:${C[1]}"></i>粗利</span><span>（税抜・万円）</span></div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="月ごとの売上と粗利の棒グラフ。数字は下の表にあります">
+    ${ticks.map(v => `<line class="${v === 0 ? 'ax' : 'gl'}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${manYen(v)}</text>`).join('')}
+    ${rows.map((r, i) => {
+      const cx = L + band * (i + .5), ml = monthLabel(monthKey(r.f)), last = i === rows.length - 1, g = grossOf(r);
+      return bar(cx - bw - 1, r.sales, C[0], `${ml} 売上 ${yen(r.sales)}`) + bar(cx + 1, g, C[1], `${ml} 粗利 ${yen(g)}`)
+        + `<text x="${cx}" y="${H - 8}" text-anchor="middle">${i === 0 || r.f.getMonth() === 0 ? `${r.f.getFullYear()}/` : ''}${r.f.getMonth() + 1}月</text>`
+        + (last && r.sales ? `<text class="v" x="${cx - 1}" y="${y(Math.max(r.sales, 0)) - 4}" text-anchor="end">${manYen(r.sales)}</text><text class="v" x="${cx + 1}" y="${y(Math.max(g, 0)) - 4}" text-anchor="start">${manYen(g)}</text>` : '');
+    }).join('')}</svg></div>`;
+}
+function bizSummary(print) {
+  if (!S.privLoaded) return print ? '<div class="empty">読み込み中です</div>' : loadingHtml();
+  ensureBiz();
+  if (!S.biz.loaded) return print ? '<div class="empty">読み込み中です</div>' : loadingHtml();
+  if (S.biz.err) return `<div class="empty">読めませんでした：${esc(S.biz.err)}</div>`;
+  const rows = bizRows(), sum = k => total(rows, r => r[k]), all = { sales: sum('sales'), help: sum('help'), own: sum('own') }, n = sum('n'), act = rows.filter(r => r.sales).length || 1;
+  const money = v => v ? `<span class="${v < 0 ? 'neg' : ''}">${yen(v)}</span>` : '<span class="z">¥0</span>', num = v => v ? v.toLocaleString('ja-JP') : '<span class="z">0</span>';
+  const kpi = (label, val, sub = '', cls = '') => `<div class="kpi ${cls}"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
+  const pct = (a, b) => b ? (a / b * 100).toFixed(1) + '%' : '―';
+  const head = `<div class="kpis">${kpi(`売上（${S.biz.span}か月）`, yen(all.sales), `月の平均 ${yen(all.sales / act)}`)}${kpi('粗利', yen(grossOf(all)), `粗利率 ${rateOf(all)}`, 'main')}${kpi('協力会社への支払の割合', pct(all.help, all.sales), `支払 ${yen(all.help)}`)}${kpi('1人・1勤務あたりの売上', n ? yen(all.sales / n) : '―', `延べ ${n.toLocaleString('ja-JP')}人`)}</div>`;
+  const line = (r, th) => `<tr>${th}<td>${num(r.n)}</td><td class="work">${money(r.sales)}</td><td>${money(r.help)}</td><td>${money(r.own)}</td><td class="work">${money(grossOf(r))}</td><td>${rateOf(r)}</td></tr>`;
+  const monthT = `<table class="sum"><thead><tr><th class="nm">月</th><th>延べ人数</th><th class="work">売上</th><th>協力会社<br>への支払</th><th>社員・アルバイト<br>の人件費</th><th class="work">粗利</th><th>粗利率</th></tr></thead>
+    <tbody>${rows.map(r => line(r, `<th class="nm">${monthLabel(monthKey(r.f))}${monthKey(r.f) >= monthKey(new Date()) ? '<small>（予定を含む）</small>' : ''}</th>`)).join('')}</tbody>
+    <tfoot>${line({ ...all, n }, '<th class="nm">合計</th>')}</tfoot></table>`;
+  // 取引先別：取引先につないだ現場はまとめ、文字だけの契約先は名前で、どちらも無い現場は「取引先なし」
+  const by = new Map();
+  for (const r of rows) for (const [sid, x] of Object.entries(r.site)) {
+    const name = clientOf(sid).trim() || '（取引先なし）', g = by.get(name) || by.set(name, { name, n: 0, sales: 0, help: 0, own: 0 }).get(name);
+    g.n += x.D + x.N; g.sales += x.sales; g.help += x.help; g.own += x.own;
+  }
+  const cls = [...by.values()].sort((a, b) => b.sales - a.sales || b.n - a.n);
+  const clientT = cls.length ? `<table class="sum"><thead><tr><th class="nm">取引先</th><th>延べ人数</th><th class="work">売上</th><th>売上の割合</th><th class="work">粗利</th><th>粗利率</th></tr></thead>
+    <tbody>${cls.map(g => `<tr><th class="nm">${esc(g.name)}</th><td>${num(g.n)}</td><td class="work">${money(g.sales)}</td><td>${pct(g.sales, all.sales)}</td><td class="work">${money(grossOf(g))}</td><td>${rateOf(g)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">この期間に配置のある現場はありません</div>';
+  return `${head}${bizChart(rows)}<h3 class="sumH">月ごとの推移</h3>${monthT}<h3 class="sumH">取引先ごと（${S.biz.span}か月の合計）</h3>${clientT}
+    <p class="hint">見ている月までの ${S.biz.span}か月です。金額は税抜で、どの月も今の単価で計算しています。開いたときのデータなので、ほかの人が配置を変えた後は、月を動かすか画面を開き直すと新しくなります。</p>`;
+}
 // 単価をまとめて入れる画面。変えた所だけを1回で保存する
 function editPrices() {
   if (!S.company || !S.privLoaded) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
@@ -1972,8 +2126,8 @@ function invoiceList(t) {
   const m = moneyTally(t), by = new Map(), ym = monthKey(S.month).replace('-', '');
   for (const s of sumSites(t, false)) {
     const x = m.site[s.id]; if (!x) continue;
-    const client = clientOf(s.id).trim(), k = client ? 'c:' + client : 's:' + s.id;
-    const g = by.get(k) || by.set(k, { client, sites: [], lines: [], sub: 0, lack: false }).get(k);
+    const rec = clientRec(s.id), client = clientOf(s.id).trim(), k = rec ? 'm:' + S.priv.sites[s.id].cid : client ? 'c:' + client : 's:' + s.id;
+    const g = by.get(k) || by.set(k, { client, rec, sites: [], lines: [], sub: 0, lack: false }).get(k);
     g.sites.push(s.name);
     for (const sh of ['D', 'N']) if (x[sh]) {
       const unit = priceOf(s.id, sh), amt = x[sh] * unit;
@@ -1989,8 +2143,8 @@ function invoiceHtml(g, date, due) {
     <div class="invMeta">請求番号　${esc(g.no)}<br>請求日　${jpDate(date)}</div>
     <h1 class="invT">請求書</h1>
     <div class="invHead">
-      <div class="invTo"><div class="invName">${g.client ? esc(g.client) : '　　　　　　　　　　'}　御中</div>
-        <div>下記のとおりご請求申し上げます。</div>
+      <div class="invTo">${g.rec?.zip || g.rec?.addr ? `<div class="invAddr">${g.rec.zip ? '〒' + esc(g.rec.zip) + '　' : ''}${esc(g.rec.addr || '')}</div>` : ''}<div class="invName">${g.client ? esc(g.client) : '　　　　　　　　　　'}　御中</div>
+        ${g.rec?.person ? `<div>${esc(g.rec.person)}　様</div>` : ''}<div>下記のとおりご請求申し上げます。</div>
         <table class="invInfo"><tr><th>件名</th><td>${monthLabel(monthKey(S.month))}分　警備業務</td></tr>${due ? `<tr><th>お支払期限</th><td>${jpDate(due)}</td></tr>` : ''}</table>
         <div class="invTotal"><span>ご請求金額（税込）</span><b>${money(g.sub + tax)}</b></div></div>
       <div class="invFrom"><b>${esc(v.name)}</b>
@@ -2071,6 +2225,11 @@ function csvRows(kind, t, reports = []) {
   if (kind === 'people') return [['隊員・協力会社', '区分', '勤務', '日勤', '夜勤', ...[...work, ...off].map(s => s.name), '未定'],
     ...people.map(p => { const x = t.per[p.id] || { D: 0, N: 0, sites: {} }; return [p.name, p.kind ? kindLabel(p.kind) : '', x.D + x.N, x.D, x.N, ...[...work, ...off].map(s => x.sites[s.id] || 0), unsetDays(p, S.month)]; })];
   if (kind === 'site') return [['現場', '契約先', '延べ人数', '日勤', '夜勤', 'うち協力会社'], ...work.map(s => { const x = t.bySite[s.id]; return [s.name, clientOf(s.id), x.D + x.N, x.D, x.N, x.help]; })];
+  if (kind === 'biz') {
+    const rows = bizRows(), line = (l, r) => [l, r.n, r.sales, r.help, r.own, grossOf(r), rateOf(r)], sum = k => total(rows, r => r[k]);
+    return [['月', '延べ人数', '売上', '協力会社への支払', '社員・アルバイトの人件費', '粗利', '粗利率'], ...rows.map(r => line(monthLabel(monthKey(r.f)), r)),
+      line('合計', { n: sum('n'), sales: sum('sales'), help: sum('help'), own: sum('own') }), [], ['金額は税抜の円。どの月も今の単価で計算']];
+  }
   if (kind === 'money') {
     const m = moneyTally(t), E = { D: 0, N: 0, sales: 0, help: 0, own: 0, cost: 0 }, X = s => m.site[s.id] || E, P = p => m.person[p.id] || E;
     const pay = (list, head) => [[], head, ...list.map(p => { const x = P(p); return [p.name, x.D, payOf(p.id, 'D'), x.N, payOf(p.id, 'N'), x.cost]; }), ['合計', total(list, p => P(p).D), '', total(list, p => P(p).N), '', total(list, p => P(p).cost)]];
@@ -2093,7 +2252,7 @@ function csvRows(kind, t, reports = []) {
 }
 async function saveCsv(kind) {
   const first = S.month, t = monthTally(first);
-  if (!t || (kind === 'money' && !S.privLoaded)) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
+  if (!t || (kind === 'money' && !S.privLoaded) || (kind === 'biz' && !(S.privLoaded && S.biz.loaded && !S.biz.err))) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
   let reports = [];
   if (kind === 'detail') {
     try { reports = await store.getReports(monthKey(first) + '-01', ds(addDays(addMonths(first, 1), -1))); }
@@ -2101,15 +2260,15 @@ async function saveCsv(kind) {
     if (monthKey(first) !== monthKey(S.month)) { toast('月を移ったので、CSVをやめました'); return; }
   }
   const a = document.createElement('a'), url = URL.createObjectURL(new Blob([csvText(csvRows(kind, t, reports))], { type: 'text/csv;charset=utf-8' }));
-  a.href = url; a.download = `${monthKey(first)}_${{ people: '隊員別', site: '現場別', detail: '勤務明細', money: '売上・粗利' }[kind]}.csv`;
+  a.href = url; a.download = `${monthKey(first)}_${{ people: '隊員別', site: '現場別', detail: '勤務明細', money: '売上・粗利', biz: `経営_${S.biz.span}か月` }[kind]}.csv`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
   toast(`${a.download} を出しました`);
 }
 function csvModal() {
   const f = formModal(`<h3>${monthLabel(monthKey(S.month))}のCSV</h3><div class="acks col">
-    ${[['people', '隊員別', '隊員ごとの日勤・夜勤の回数と、協力会社の延べ人数（給与・支払い用）'], ['site', '現場別', '現場ごとの延べ人数（請求用）'], ['detail', '勤務明細', '1勤務1行（協力会社は現場ごとに人数）。予定の時間と、出勤・退勤の時刻'], ['money', '売上・粗利', '現場ごとの売上・粗利と、協力会社への支払額・社員とアルバイトの人件費（税抜）']].map(([v, l, h], i) =>
-      `<label><input type="radio" name="k" value="${v}"${(S.sumBy === 'money' ? v === 'money' : !i) ? ' checked' : ''}><span><b>${l}</b><br><small>${h}</small></span></label>`).join('')}</div>
+    ${[['people', '隊員別', '隊員ごとの日勤・夜勤の回数と、協力会社の延べ人数（給与・支払い用）'], ['site', '現場別', '現場ごとの延べ人数（請求用）'], ['detail', '勤務明細', '1勤務1行（協力会社は現場ごとに人数）。予定の時間と、出勤・退勤の時刻'], ['money', '売上・粗利', '現場ごとの売上・粗利と、協力会社への支払額・社員とアルバイトの人件費（税抜）'], ...(S.sumBy === 'biz' ? [['biz', '経営', `見ている月までの ${S.biz.span}か月の、月ごとの売上・粗利`]] : [])].map(([v, l, h], i) =>
+      `<label><input type="radio" name="k" value="${v}"${(S.sumBy === 'money' || S.sumBy === 'biz' ? v === S.sumBy : !i) ? ' checked' : ''}><span><b>${l}</b><br><small>${h}</small></span></label>`).join('')}</div>
     <p class="hint">これからの予定も入ります。締めた後に使うときは、月が終わってから出してください。</p>`, f => { saveCsv(f.elements.k.value); }, 'CSVを出す');
   f.querySelector('[name=k]:checked').focus();
 }
@@ -3461,7 +3620,7 @@ const furi = s => `<span class="furi">${s.kana ? `<span class="fk">${esc(s.kana)
 function printWeek() {
   const title = (h, sub) => `<h1>${esc(S.company.name)}　${h}<small>${sub}</small></h1>`;
   $('#print').innerHTML = S.view === 'month'
-    ? title(`月の集計（${S.sumBy === 'site' ? '現場別' : S.sumBy === 'money' ? '売上・粗利' : '隊員別'}）`, monthLabel(monthKey(S.month))) + monthSummary(true)
+    ? title(`月の集計（${S.sumBy === 'site' ? '現場別' : S.sumBy === 'money' ? '売上・粗利' : S.sumBy === 'biz' ? `経営・${S.biz.span}か月` : '隊員別'}）`, monthLabel(monthKey(S.month))) + monthSummary(true)
     : title('警備配置表', weekRange(weekDays())) + (S.view === 'board' ? boardPrint() : allTable(visiblePeople(), weekDays()));
   window.print();
 }
@@ -3552,7 +3711,7 @@ function peopleList() {
       <td data-l="メール">${isHelp(p) || isVehicle(p) ? '<span class="hint">なし</span>' : `<input type="email" data-mail="${esc(p.id)}" value="${esc(mailOf(p.id))}" maxlength="200" autocomplete="off" placeholder="${S.privLoaded ? '未登録' : '読み込み中…'}" aria-label="${esc(p.name)}のログイン用メール"${S.privLoaded ? '' : ' disabled'}>`}</td>
       <td data-l="マグネット"><span class="clr">${magnetPreview(p)}<select data-coll="people" data-f="color" data-id="${esc(p.id)}" aria-label="マグネットの色">${personColorOptions(p.color)}</select></span></td>
       <td data-l="状態"><select data-coll="people" data-f="retired" data-id="${esc(p.id)}"><option value="">在籍</option><option value="1" ${p.retired ? 'selected' : ''}>退職</option></select></td>
-      <td class="dl"><button class="mini danger" data-act="del" data-coll="people" data-id="${esc(p.id)}">削除</button></td>
+      <td class="dl nw">${isVehicle(p) ? '' : `<button class="mini" data-act="personInfo" data-id="${esc(p.id)}">詳細</button> `}<button class="mini danger" data-act="del" data-coll="people" data-id="${esc(p.id)}">削除</button></td>
     </tr>`).join('')}</tbody></table>
     ${ORD_HINT}
     <p class="hint">「ログイン用メール」は、隊員が自分の画面に入るときのメールアドレスです。事務所にだけ見えます。${(n => n ? `<b>今は ${n}人が未登録で、その人は隊員の画面に入れません。</b>` : '')(S.privLoaded ? list.filter(p => canLogin(p) && !mailOf(p.id)).length : 0)}</p>
@@ -3588,7 +3747,7 @@ const okTermDate = v => !v || (isYmd(v) && v >= '2000-01-01' && v <= '2100-12-31
 function editSite(sid) {
   if (!S.company || (sid && !S.privLoaded)) { toast('読み込み中です。少し待ってからもう一度押してください'); return; }
   const s0 = sid ? S.company.sites[sid] : null; if (sid && !s0) return;
-  const s = s0 || { kind: 'site', shift: 'D', color: nextSiteColor() }, client0 = sid ? clientOf(sid) : '';
+  const s = s0 || { kind: 'site', shift: 'D', color: nextSiteColor() }, client0 = sid ? clientOf(sid) : '', cl = liveClients(), cid0 = sid && clientRec(sid) ? S.priv.sites[sid].cid : '';
   const tm = { D: siteTime(s, 'D'), N: siteTime(s, 'N') };
   const part = sh => `<fieldset class="slotf ${sh}" data-sh="${sh}"><legend>${shiftTag(sh)}</legend><div class="mrow2"><label class="mrow">開始<input type="time" name="${TIME_F[sh][0]}" value="${tm[sh][0]}" required></label><label class="mrow">終了<input type="time" name="${TIME_F[sh][1]}" value="${tm[sh][1]}" required></label><label class="mrow">基本の人数<input type="number" name="need${sh}" min="0" max="99" step="1" inputmode="numeric" value="${s['need' + sh] || 0}"></label></div></fieldset>`;
   const f = formModal(`<h3>${sid ? '現場の編集' : '現場の追加'}</h3>
@@ -3601,7 +3760,8 @@ function editSite(sid) {
       ${part('D')}${part('N')}
       <p class="hint">基本の人数は、日曜・祝日と期間の外を除く毎日に入ります。日ごとの増減や日曜・祝日の分は、ホワイトボードのマスで変えられます。</p>
       <label class="mrow">住所（隊員の画面にも、地図のリンク付きで出ます）<input name="address" maxlength="120" value="${esc(s.address || '')}" autocomplete="off"></label>
-      <label class="mrow">契約先（事務所だけに出ます）<input name="client" maxlength="60" value="${esc(client0)}" autocomplete="off"></label>
+      ${cl.length ? `<label class="mrow">取引先（事務所だけに出ます）<select name="cid"><option value="">（選ばない）</option>${cl.map(c => `<option value="${esc(c.id)}"${c.id === cid0 ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>` : ''}
+      <label class="mrow">${cl.length ? '契約先の名前（取引先を選ばないときだけ、文字で入れます）' : '契約先（事務所だけに出ます）'}<input name="client" maxlength="60" value="${esc(client0)}" autocomplete="off"></label>
       <div class="mrow">期間（なくても可）<div class="mrow2"><input type="date" name="start" value="${isYmd(s.start) ? s.start : ''}" aria-label="期間の始め">〜<input type="date" name="end" value="${isYmd(s.end) ? s.end : ''}" aria-label="期間の終わり"></div></div>
     </div>`, f => {
     const el = f.elements, val = k => el[k].value.trim();
@@ -3618,7 +3778,7 @@ function editSite(sid) {
       now['need' + sh] = n;
       for (const k of TIME_F[sh]) { if (!isHm(el[k].value)) { toast(`${SH[sh]}の時間を入れてください`, true); return false; } now[k] = el[k].value; }
     }
-    const client = now.kind === 'off' ? client0 : val('client'), LB = { name: '名前', kana: 'ふりがな', kind: '種類', color: '色', shift: '勤務区分', address: '住所', start: '期間の始め', end: '期間の終わり', needD: '日勤の人数', needN: '夜勤の人数', dS: '日勤の開始', dE: '日勤の終了', nS: '夜勤の開始', nE: '夜勤の終了' };
+    const client = now.kind === 'off' ? client0 : val('client'), picked = now.kind === 'off' ? cid0 : el.cid?.value || '', cid = picked && S.priv.clients?.[picked]?.name === client ? picked : '', LB = { name: '名前', kana: 'ふりがな', kind: '種類', color: '色', shift: '勤務区分', address: '住所', start: '期間の始め', end: '期間の終わり', needD: '日勤の人数', needN: '夜勤の人数', dS: '日勤の開始', dE: '日勤の終了', nS: '夜勤の開始', nE: '夜勤の終了' };
     const show = (k, v) => k === 'kind' ? siteKindLabel(v) : k === 'color' ? colorLabel(v) : k === 'shift' ? SITE_SHIFTS.find(x => x[0] === v)?.[1] : k.startsWith('need') ? `${v || 0}名` : short(v) || 'なし';
     const id = sid || newId('s_');
     if (!sid) {
@@ -3633,7 +3793,7 @@ function editSite(sid) {
       }
       if (hist.length) store.patch({ sites: { [id]: patch } }, `現場「${s0.name}」の${hist.join('、')}に変更`);
     }
-    if (client !== client0) store.setPrivate({ sites: { [id]: { client } } }, `現場「${now.name}」の契約先を「${client0 || 'なし'}」→「${client || 'なし'}」に変更`);
+    if (client !== client0 || cid !== cid0) store.setPrivate({ sites: { [id]: { client, cid } } }, `現場「${now.name}」の契約先を「${client0 || 'なし'}」→「${client || 'なし'}」に変更`);
   });
   // 種類と勤務区分に合わせて、要らない欄を隠す
   const sync = () => {
@@ -3645,6 +3805,7 @@ function editSite(sid) {
   f.addEventListener('change', e => {
     if (e.target.name === 'color') picked = true;
     if (e.target.name === 'kind' && !picked) f.elements.color.value = nextSiteColor(e.target.value);
+    if (e.target.name === 'cid' && e.target.value) f.elements.client.value = S.priv.clients?.[e.target.value]?.name || '';   // 取引先を選んだら、名前の欄もそろえる
     sync();
   });
   sync();
@@ -4305,6 +4466,12 @@ app.addEventListener('click', e => {
     case 'sumBy': S.sumBy = d.v; renderMain(); break;
     case 'csv': csvModal(); break;
     case 'prices': if (S.role === 'edit') editPrices(); break;
+    case 'bizSpan': S.biz.span = +d.v; renderMain(); break;
+    case 'clientNew': editClient(''); break;
+    case 'clientEdit': editClient(d.id); break;
+    case 'clientDel': deleteClient(d.id); break;
+    case 'clientImport': importClients(); break;
+    case 'personInfo': editPersonInfo(d.id); break;
     case 'invoices': if (S.role === 'edit') openInvoices(); break;
     case 'attDay': S.attDay = +d.d ? ds(addDays(pd(S.attDay), +d.d)) : todayStr(); renderMain(); break;
     case 'repEdit': if (S.role === 'edit') editReport(d.pid, d.date, d.site); break;
